@@ -276,6 +276,7 @@ function run(a, prompt, why = 'manual', meta = {}) {
     if (pre) { full = pre + '\n\n' + prompt; log(a, { role: 'system', text: 'New session: included Dreamer\'s memory and Gardener\'s skill list' }) }
   }
   try { c = core.command(one ? { ...a, sessionId: undefined } : a, full, { mcp: a.engine === 'claude' && (a.permission === 'ask' || a.chrome) && approvePort ? mcpConfig(a) : null }) } catch (e) { return fail(a, e.message) }
+  const resumed = !one && !!a.sessionId
 
   const child = spawn(c.cmd, c.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(c.env || {}), ELECTRON_RUN_AS_NODE: undefined } })
   const p = { child, interrupted: false }
@@ -283,10 +284,10 @@ function run(a, prompt, why = 'manual', meta = {}) {
   a.status = 'running'; a.runStart = a.lastRunAt = Date.now(); if (!one) a.sessionCwd = cwd; delete a.interrupted
   const said = [], use = { usd: 0, tin: 0, tout: 0 }
   let partial = null, partialTimer = null          // the reply while it streams, sent to the chat window at most every 70ms
-  let lastErr = '', lastLog = '', done = false, noChrome = false
+  let lastErr = '', lastLog = '', done = false, noChrome = false, acted = false
   const parser = core.makeParser(
     e => {
-      if (e.role === 'assistant' && !e.sub) said.push(e.text); if (e.role === 'error') lastErr = e.text; log(a, e)
+      if (e.role === 'assistant' && !e.sub) said.push(e.text); if (e.role === 'error') lastErr = e.text; if (e.role === 'tool') acted = true; log(a, e)
       // the bee reached for the browser and nothing answered: say what is missing, once per run
       if (a.chrome && !noChrome && e.role === 'out' && CHROME_OFF.test(e.text)) {
         noChrome = true
@@ -314,10 +315,29 @@ function run(a, prompt, why = 'manual', meta = {}) {
     if (!alive(a)) return updatePower()
     if (err) { lastErr = err.code === 'ENOENT' ? `Failed to start: the ${c.cmd} command was not found on this Mac.${core.howTo(a.engine) ? ' ' + core.howTo(a.engine) : ''}` : `Failed to start: ${err.message}`; log(a, { role: 'error', text: lastErr }) }
     const ms = Date.now() - a.runStart
+    if (a.engine === 'claude' && !one) { const k = core.runCost(a.costMark, a.sessionId, resumed, use); use.usd = k.usd; if (k.mark) a.costMark = k.mark }      // the session's running total → this run
     log(a, { role: 'run', text: '', ms, code, signal, interrupted: p.interrupted, ...use })
     denyAll(a)
     addSpend(a, use)
     a.lastEndAt = Date.now(); a.lastCost = use.usd || 0
+    // the saved session cannot be picked up again (its record is damaged, or gone): drop it, and send the same message again in a new session
+    // without reporting a failure. Not when this round already used a tool (that work would run twice), nor for "continue the unfinished task"
+    // (a new session has not seen the task): those fail as usual. The new session is not a resume, so this happens once
+    if (resumed && !p.interrupted && a.status === 'running' && core.brokenSession([lastErr, lastLog].join('\n'))) {
+      delete a.sessionId; delete a.sessionCwd; delete a.context
+      if (acted) log(a, { role: 'system', text: 'The session broke during this round (its saved record is damaged or missing) after work had started, so the message was not sent again. The next message starts a new session' })
+      else if (why === 'resume') log(a, { role: 'system', text: 'The earlier session could not be resumed (its saved record is damaged or missing), so the unfinished task cannot be continued where it stopped. Send the task again; the next message starts a new session' })
+      else {
+        a.status = 'idle'; delete a.runStart; delete a.interrupted
+        const drop = /^\/(compact|clear)\b/.test(String(prompt))      // a command about that session: nothing to do in a new one, the queue goes on
+        log(a, { role: 'system', text: `The earlier session could not be resumed (its saved record is damaged or missing). ${drop ? 'It was dropped; the next message starts a new session' : 'Sent this message again in a new session'}` })
+        event(a, `The earlier session could not be resumed, so ${drop ? 'it was dropped' : 'a new session was started'}`, 'warn')
+        push()
+        if (!drop) run(a, prompt, why, { ...meta, flow: meta.flow || (a.ctx || {}).flow, shown: true })
+        if (!procs.has(a.id)) drainFolder(a)             // nothing started (a dropped command, the budget, a busy folder): the queue goes on
+        return
+      }
+    }
     const clean = a.status === 'running' && code === 0 && !p.interrupted
     if (a.status === 'running') {
       a.status = code === 0 || p.interrupted ? 'idle' : 'error'
@@ -1013,9 +1033,11 @@ function queenRun(r, prompt, tidy) {
   }
   const child = spawn(cmd, args, { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: undefined } })
   qprocs.set(r.id, child); r.stopped = false; r.runStart = Date.now()
+  const resumed = !!r.sessionId
   const use = { usd: 0, tin: 0, tout: 0 }, said = []
-  let err = '', bad = '', done = false, spoke = false
+  let err = '', bad = '', done = false, spoke = false, acted = false
   const parser = core.makeParser(e => {
+    if (e.role === 'tool') acted = true
     if (tidy) { if (e.role === 'error') err = e.text; else if (!viaTools && e.role === 'assistant') said.push(e.text); return }
     if (e.role === 'assistant') { spoke = true; if (viaTools) roomLog(r, { ...QUEEN, kind: 'say', text: e.text }); else said.push(e.text) }
     else if (e.role === 'error') { bad = e.text; if (viaTools) roomLog(r, { ...QUEEN, kind: 'error', text: e.text }) }
@@ -1038,11 +1060,21 @@ function queenRun(r, prompt, tidy) {
     done = true
     parser.end()
     r.lastEndAt = Date.now()
+    if (viaTools) { const k = core.runCost(r.costMark, r.sessionId, resumed, use); use.usd = k.usd; if (k.mark) r.costMark = k.mark }      // the session's running total → this turn
     addSpend(null, use)
     let again = ''
     if (state.rooms.includes(r)) {
       const why = e ? e.message : code ? first(bad || errLine(err) || `exit code ${code}`, 200) : !viaTools && !tidy && !said.join('').trim() ? first(bad || errLine(err) || 'it said nothing', 200) : ''
-      if (why && !r.stopped && handOver(why)) {}
+      // her saved session cannot be picked up again: not this CLI's fault, so no handing over. The next turn starts a new session from the end of the chat;
+      // unless she already used a tool in this turn, that turn is this message again
+      const broken = !e && resumed && !r.stopped && core.brokenSession([bad, err].join('\n'))
+      if (broken) { r.carry = qt.digest(readRoom(r, 60)); r.sessionId = ''; r.context = null; r.tidied = false; r.chars = 0 }
+      if (broken && !acted) {
+        if (!tidy) { m.turns--; r.queue.unshift(prompt) }
+        roomLog(r, { ...QUEEN, kind: 'system', text: `Queen's earlier session could not be resumed (its saved record is damaged or missing). ${tidy ? 'She starts a new one from the last messages of this chat' : 'She sent this message again in a new session, starting from the last messages of this chat'}` })
+      }
+      else if (broken) roomLog(r, { ...QUEEN, kind: 'error', text: 'Queen\'s session broke during this turn (its saved record is damaged or missing) after she had started acting, so the message was not sent again. The next message starts a new session' })
+      else if (why && !r.stopped && handOver(why)) {}
       else if (e) roomLog(r, { ...QUEEN, kind: 'error', text: `Queen failed to start: ${e.message}` })
       else if (tidy && r.stopped) {}
       else if (tidy && !viaTools) {                          // close the long session; the next message opens a new one with her notes, or with the end of the chat when she wrote none

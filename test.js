@@ -179,6 +179,30 @@ const at = s => new Date(s)
   p.feed(big.slice(0, 50)); p.feed(big.slice(50) + '\n'); p.end()
   eq(out[0].text.length, 4000)
   eq(usageOf({ type: 'assistant' }), null)
+  // a request the API turned away: Claude Code still reports the resumed session's earlier total, which is not charged again
+  eq(usageOf({ type: 'result', is_error: true, result: 'API Error: 400', total_cost_usd: 7.57, usage: { input_tokens: 0, output_tokens: 0 } }), { tin: 0, tout: 0, usd: 0 })
+  // a saved session that cannot be resumed
+  eq([
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"system: content must contain at least one block"}}',
+    '400 system content must contain at least one block',
+    'No conversation found with session ID: 4f1c',
+    'API Error: 400 messages.12: `tool_use` ids were found without `tool_result` blocks immediately after: toolu_01',
+    'messages.3.content.0: unexpected `tool_use_id` found in `tool_result` blocks: toolu_02',
+  ].map(core.brokenSession), [true, true, true, true, true])
+  eq(['API Error: 529 Overloaded', 'Credit balance is too low', 'rate limit', '', undefined].map(core.brokenSession), [false, false, false, false, false])
+  eq(['messages: text content blocks must be non-empty', 'messages.5.content.1: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified'].map(core.brokenSession), [true, true])
+  // a missing session: Claude Code says why in `errors`, not in `result`
+  r = parse([{ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: 4f1c'], session_id: '4f1c', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }])
+  eq(r.out.map(e => [e.role, e.text]), [['error', 'No conversation found with session ID: 4f1c']])
+  // Claude Code reports the session's running cost (as measured with 2.1.330: $0.0032, then $0.0057 after resuming). A run costs the rise
+  const rc = core.runCost, U = (usd, t = 10) => ({ usd, tin: t, tout: t })
+  eq(rc(null, 's1', false, U(0.0032)), { usd: 0.0032, mark: { sid: 's1', usd: 0.0032 } })                         // a new session: all of it
+  eq(rc({ sid: 's1', usd: 0.0032 }, 's1', true, U(0.0057)).mark, { sid: 's1', usd: 0.0057 })
+  assert.ok(Math.abs(rc({ sid: 's1', usd: 0.0032 }, 's1', true, U(0.0057)).usd - 0.0025) < 1e-12)                  // resumed: the rise
+  eq(rc({ sid: 's1', usd: 7.57 }, 's1', true, U(7.57, 0)), { usd: 0, mark: { sid: 's1', usd: 7.57 } })              // no tokens: nothing, mark kept
+  eq(rc({ sid: 's1', usd: 2 }, 's1', true, U(0.5)).usd, 0.5)                                                         // the figure went down: taken as it is
+  eq(rc({ sid: 'old', usd: 2 }, 's2', true, U(3)).usd, 3)                                                            // no mark for this session: all of it
+  eq(rc({ sid: 's1', usd: 2 }, 's1', false, U(0.4)).usd, 0.4)                                                        // not a resume: all of it
 
   // Antigravity (agy): lines as the CLI printed them
   const C = 'c0ffee'

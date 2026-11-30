@@ -156,12 +156,24 @@ function usageOf(o) {
   if (o.type === 'status' && o.phase === 'step_end' && o.usage) return { tin: num(o.usage.inputTokens), tout: num(o.usage.outputTokens), usd: 0 }
   if (o.type !== 'result' && o.type !== 'turn.completed') return null
   const u = o.usage || o.stats || {}
-  return {
-    // Codex's cached_input_tokens are already part of its input_tokens
-    tin: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
-    tout: num(u.output_tokens),
-    usd: num(o.total_cost_usd),
-  }
+  // Codex's cached_input_tokens are already part of its input_tokens
+  const tin = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens), tout = num(u.output_tokens)
+  // a request the API turned away is not charged, yet Claude Code still reports the resumed session's earlier total: count it as nothing
+  return { tin, tout, usd: tin + tout ? num(o.total_cost_usd) : 0 }
+}
+
+// A saved session the CLI cannot pick up again: its record is damaged (often after a run that ended badly: stopped halfway, out of quota) or gone.
+// Every resume of it fails the same way, so the run starts a new session instead
+const BROKEN_SESSION = /system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified/i
+const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
+
+// Claude Code reports a session's running cost, earlier runs of a resumed session included. What a run cost is the rise since the last report
+// for the same session (mark: {sid, usd}); with no mark for it, the whole figure. A run with no tokens (a local command, a request the API
+// turned away) cost nothing and leaves the mark as it was, so a cost it did not report shows up in the next rise
+function runCost(mark, sid, resumed, use) {
+  if (!(use.tin || use.tout)) return { usd: 0, mark }
+  const prev = resumed && mark && mark.sid === sid ? mark.usd : null
+  return { usd: prev != null && use.usd >= prev ? use.usd - prev : use.usd, mark: sid ? { sid, usd: use.usd } : mark }
 }
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v))
@@ -332,7 +344,7 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         break
       }
       case 'result':
-        if (o.is_error) emit({ role: 'error', text: str(o.result || o.error || o.subtype || 'Something went wrong') })
+        if (o.is_error) emit({ role: 'error', text: str(o.result || o.error || (Array.isArray(o.errors) && o.errors.length ? o.errors.join('\n') : '') || o.subtype || 'Something went wrong') })
         break
       case 'error': emit({ role: 'error', text: str(o.message || o.error || 'Something went wrong') }); break
       case 'turn.failed': emit({ role: 'error', text: str((o.error && o.error.message) || o.error || o.message || 'This turn failed') }); break
@@ -597,7 +609,7 @@ function pickName(used = [], rnd = Math.random) {
 }
 
 module.exports = { HEADLESS_OFF, BEE_SYS, mcpPrefix, parseInit,
-  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, slotKey, usageOf, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
+  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, slotKey, usageOf, brokenSession, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
   EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, syncWorktree, worktreeDiff, wtPath,
   validGitUrl, validBranch, gitSteps, gitPlanText, sameUrl, parseRemote, prUrl, repoLabel,
