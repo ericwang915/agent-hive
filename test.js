@@ -191,6 +191,15 @@ const at = s => new Date(s)
   ].map(core.brokenSession), [true, true, true, true, true])
   eq(['API Error: 529 Overloaded', 'Credit balance is too low', 'rate limit', '', undefined].map(core.brokenSession), [false, false, false, false, false])
   eq(['messages: text content blocks must be non-empty', 'messages.5.content.1: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified'].map(core.brokenSession), [true, true])
+  // the report a bee writes for Queen at the end of a reply: shown as a label, the reply without it
+  const sr = common.splitReport
+  eq(sr('STATUS: DONE\nSUMMARY: 用户确认问题已修复，当前没有待办任务。'), { body: '', status: 'DONE', summary: '用户确认问题已修复，当前没有待办任务。' })
+  eq(sr('Fixed the bug in a.js.\n\n---\nSTATUS: DONE\nSUMMARY: Fixed it.\n'), { body: 'Fixed the bug in a.js.', status: 'DONE', summary: 'Fixed it.' })
+  eq(sr('Stuck.\n\n**STATUS:** BLOCKED\n**SUMMARY:** Need the API key.**'), { body: 'Stuck.', status: 'BLOCKED', summary: 'Need the API key.' })
+  eq(sr('Which one?\nSTATUS: **NEED_INPUT** (needs a decision)\nSUMMARY: Pick A or B.\nA is faster.'), { body: 'Which one?', status: 'NEED_INPUT', summary: 'Pick A or B.\nA is faster.' })
+  eq(sr('Done.\nSUMMARY: All green.\nSTATUS：DONE'), { body: 'Done.', status: 'DONE', summary: 'All green.' })
+  eq(sr('Done.\nSTATUS: DONE'), { body: 'Done.', status: 'DONE', summary: '' })
+  eq([sr('No report here'), sr(''), sr(undefined), sr('STATUS: DONE\nand then the bee kept talking'), sr('The format is:\nSTATUS: DONE\nSUMMARY: x\n\nSTATUS: maybe later')], [null, null, null, null, null])
   // a missing session: Claude Code says why in `errors`, not in `result`
   r = parse([{ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: 4f1c'], session_id: '4f1c', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }])
   eq(r.out.map(e => [e.role, e.text]), [['error', 'No conversation found with session ID: 4f1c']])

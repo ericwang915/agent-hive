@@ -68,6 +68,16 @@ async function flushPaths() {
   })
 }
 
+// A reply that ends with a report for Queen (STATUS / SUMMARY lines): the reply, then a small label with the summary instead of those lines
+function replyHtml(text) {
+  const r = splitReport(text)
+  if (!r) return renderMd(text, baseDir(), S.home)
+  const tag = `<span class="tagx s-${r.status}">${REPORT_LABEL[r.status]}</span>`
+  if (!r.body) return (r.summary ? renderMd(r.summary, baseDir(), S.home) : '') + `<div class="report">${tag}</div>`
+  const sum = esc(r.summary).replace(/`([^`\n]+)`/g, '<code>$1</code>')      // the summary is plain text apart from `code`
+  return renderMd(r.body, baseDir(), S.home) + `<div class="report">${tag}${r.summary ? `<span class="rp-sum">${sum}</span>` : ''}</div>`
+}
+
 // The reply while it is being written; the finished message replaces it
 let liveNode = null, thinking = false
 function setLive(p) {
@@ -75,7 +85,7 @@ function setLive(p) {
   thinking = !!(p && p.thinking)
   if (p && p.text) {
     if (!liveNode) { liveNode = el('step a live', `${lastRole === 'assistant' ? '' : `<span class="mark">${beeFace(A, 18)}</span>`}<div class="md"></div>`); tl.appendChild(liveNode) }
-    liveNode.querySelector('.md').innerHTML = renderMd(p.text, baseDir(), S.home)
+    liveNode.querySelector('.md').innerHTML = replyHtml(p.text)
   } else if (liveNode && !thinking) { liveNode.remove(); liveNode = null }
   updWorking()
   if (stick) toBottom()
@@ -106,7 +116,7 @@ function addEntry(e, live) {
       break
     }
     case 'assistant': {
-      const html = renderMd(e.text, baseDir(), S.home)
+      const html = replyHtml(e.text)
       node = el('step a' + sub, `${lastRole === 'assistant' || sub ? '' : `<span class="mark">${beeFace(A, 18)}</span>`}<div class="md">${html}</div>`)
       const g = galleryOf(e.text, html, e.t)
       if (g) node.appendChild(g)

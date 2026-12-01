@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerMonitor, powerSaveBlocker, screen, Menu } = require('electron')
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto')
 const { spawn, execFile, execFileSync } = require('child_process')
-const { rankOf } = require('./common')
+const { rankOf, splitReport } = require('./common')
 const core = require('./core'), Team = require('./team'), garden = require('./garden'), qt = require('./queen'), files = require('./files'), evs = require('./events'), outs = require('./outputs'), layers = require('./layers')
 const { upIds } = Team, { git, tryGit, repoInfo, headOf, slotKey, ymd } = core
 const NIGHT = garden.NIGHT
@@ -109,7 +109,8 @@ function log(a, e) {
   e.t = Date.now()
   try { fs.appendFileSync(logFile(a.id), JSON.stringify(e) + '\n') } catch {}
   if (['user', 'assistant', 'tool', 'error'].includes(e.role)) {
-    const l = first(e.role === 'assistant' ? String(e.text || '').replace(/[*`]|^#+\s*/gm, '') : e.text)      // no Markdown marks in the preview
+    const rp = e.role === 'assistant' && splitReport(e.text)                    // a report for Queen at the end: preview the reply, or its summary
+    const l = first(e.role === 'assistant' ? String(rp ? rp.body || rp.summary : e.text || '').replace(/[*`]|^#+\s*/gm, '') : e.text)      // no Markdown marks in the preview
     if (l) a.tail = [...(a.tail || []), ((e.role === 'tool' ? '● ' : e.role === 'user' ? '> ' : '') + l).slice(0, 90)].slice(-3)
   }
   send('entry', { id: a.id, entry: e })

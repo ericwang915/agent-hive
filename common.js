@@ -258,6 +258,32 @@ function resolvePath(p, base, home) {
   for (const x of parts) { if (x === '..') out.pop(); else if (x !== '.' && (x || !out.length)) out.push(x) }
   return out.join('/') || '/'
 }
+// A bee given a task by Queen ends its reply with "STATUS: …" and "SUMMARY: …" lines for Queen to read (queen.js parseReport).
+// People see the reply without them and a small label instead: → {body, status, summary}, or null when the reply does not end with a report
+const REPORT_ST = /^\s*[*_]*\s*STATUS\s*[*_]*\s*[:：]\s*[*_]*\s*(DONE|BLOCKED|NEED_INPUT)\b.*$/i
+const REPORT_SUM = /^\s*[*_]*\s*SUMMARY\s*[*_]*\s*[:：]\s*[*_]*\s*(.*)$/i
+const REPORT_LABEL = { DONE: 'Done', BLOCKED: 'Blocked', NEED_INPUT: 'Needs your call' }
+function splitReport(text) {
+  const lines = String(text || '').replace(/\s+$/, '').split('\n')
+  let si = -1, mi = -1
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 40; i--) {
+    if (si < 0 && REPORT_ST.test(lines[i])) si = i
+    if (mi < 0 && REPORT_SUM.test(lines[i])) mi = i
+  }
+  if (si < 0) return null
+  let start = si, sum = []
+  if (mi > si) {                                         // STATUS, then SUMMARY to the end: the order asked for. A summary is a few lines, one paragraph
+    const more = lines.slice(mi + 1)
+    if (lines.slice(si + 1, mi).some(l => l.trim()) || more.length > 6 || more.some(l => !l.trim())) return null
+    sum = [lines[mi].match(REPORT_SUM)[1], ...more]
+  } else {                                               // otherwise STATUS has to be the last line, a SUMMARY just above it
+    if (si !== lines.length - 1) return null
+    if (mi >= 0 && si - mi <= 6) { start = mi; sum = [lines[mi].match(REPORT_SUM)[1], ...lines.slice(mi + 1, si)] }
+  }
+  const body = lines.slice(0, start).join('\n').replace(/\n\s*(-{3,}|\*{3,}|_{3,})\s*$/, '').replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/, '').trim()
+  return { body, status: lines[si].match(REPORT_ST)[1].toUpperCase(), summary: sum.join('\n').replace(/^[\s*_]+|[\s*_]+$/g, '') }
+}
+
 // Markdown → sanitized HTML. Tables get a horizontally scrollable wrapper; local images resolve to file://
 function renderMd(md, base, home) {
   if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') return `<p>${esc(md)}</p>`
@@ -321,4 +347,4 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
 }, true)
 
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { esc, gentle, STATUS, RANKS, rankOf, beeSvg, SKINS, SKIN_COLORS, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
