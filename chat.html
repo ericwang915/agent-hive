@@ -24,7 +24,7 @@
   }
 }
 body { background: var(--c-bg); color: var(--c-text); display: flex; flex-direction: column; height: 100vh }
-#head { height: 46px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 84px; background: var(--c-head); border-bottom: 1px solid var(--c-line); -webkit-app-region: drag }
+#head { height: max(46px, calc(46px * var(--unzoom, 1))); flex: none; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 max(84px, calc(84px * var(--unzoom, 1))); background: var(--c-head); border-bottom: 1px solid var(--c-line); -webkit-app-region: drag }
 #head button, #head .tabs, #h-task { -webkit-app-region: no-drag }
 #h-task { cursor: pointer }
 #h-task:hover { color: var(--c-text) }

@@ -203,6 +203,17 @@ const at = s => new Date(s)
   // a missing session: Claude Code says why in `errors`, not in `result`
   r = parse([{ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: 4f1c'], session_id: '4f1c', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }])
   eq(r.out.map(e => [e.role, e.text]), [['error', 'No conversation found with session ID: 4f1c']])
+  // a sign-in turned away (as Claude Code 2.1.330 writes it): a made-up reply with `error`, then the result. One error, no reply
+  const e401 = 'Failed to authenticate. API Error: 401 Invalid bearer token', z = { input_tokens: 0, output_tokens: 0 }
+  r = parse([{ type: 'assistant', message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: e401 }], usage: z }, session_id: 's', error: 'authentication_failed', is_api_error_message: true, api_error_status: 401 },
+    { type: 'result', subtype: 'success', is_error: true, result: e401, session_id: 's', total_cost_usd: 0, usage: z, api_error_status: 401 }])
+  eq(r.out.map(e => [e.role, e.text]), [['error', e401]])
+  r = parse([{ type: 'assistant', message: { content: [{ type: 'text', text: 'Rate limited' }] }, error: 'rate_limit', parent_tool_use_id: 't1' }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Fine.' }] } }, { type: 'result', is_error: true, result: 'Other failure' }])
+  eq(r.out.map(e => [e.role, e.text]), [['assistant', 'Fine.'], ['error', 'Other failure']])      // a sub-agent's API error is not the bee's; a different result error still shows
+  eq([e401, 'API Error: 401 Invalid API key · Please run /login', 'OAuth token revoked · Please run /login', 'Login expired · Please run /login', 'Not logged in · Please run /login', 'OAuth token has expired. Please obtain a new token'].map(core.authFailed), [true, true, true, true, true, true])
+  eq(['API Error: 529 Overloaded', 'Claude AI usage limit reached', 'gh: you are not logged into any GitHub hosts', 'error 4011', '', undefined].map(core.authFailed), [false, false, false, false, false, false])
+  eq([e401, 'API Error: 401 Invalid API key · Please run /login', 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', 'Login expired · Please run /login', ''].map(core.signInWhy),
+    ['Invalid bearer token', 'Invalid API key', 'OAuth token revoked', 'Login expired', 'no reason given'])
   // Claude Code reports the session's running cost (as measured with 2.1.330: $0.0032, then $0.0057 after resuming). A run costs the rise
   const rc = core.runCost, U = (usd, t = 10) => ({ usd, tin: t, tout: t })
   eq(rc(null, 's1', false, U(0.0032)), { usd: 0.0032, mark: { sid: 's1', usd: 0.0032 } })                         // a new session: all of it

@@ -177,7 +177,7 @@ label.check.off { opacity: .5; cursor: not-allowed }
 
 /* ══════════ Main window layout ══════════ */
 #app { display: flex; height: 100vh }
-#side { width: 276px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 46px 10px 12px; -webkit-app-region: drag; overflow: hidden auto; scrollbar-width: none }
+#side { width: 276px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: max(46px, calc(46px * var(--unzoom, 1))) 10px 12px; -webkit-app-region: drag; overflow: hidden auto; scrollbar-width: none }
 #side > * { -webkit-app-region: no-drag }
 .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 18px; font-size: 20px; -webkit-app-region: drag !important }
 .brand { gap: 8px; padding-left: 4px }

@@ -335,6 +335,16 @@ const animT = () => `--t:${Math.round(performance.now())}`
 // A picture that does not load is never left as a broken image: a skin's picture falls back to the same face of the
 // built-in honey bee (an installed skin whose files went missing), a store preview to a drawn bee (offline)
 const skinFallback = href => { const m = String(href || '').match(/\/([0-7])\/((?:a-)?[a-z]+\.webp)$/); return m && !/^skins\/bee\//.test(href) ? `skins/bee/${m[1]}/${m[2]}` : '' }
+// ⌘+ / ⌘− zoom the page but not the window's own buttons (close, minimize, zoom). --unzoom is 1 / the page zoom, so the room kept for them
+// stays the same on screen: max(84px, calc(84px * var(--unzoom))). The window is as wide as its page, so outerWidth / innerWidth is the zoom
+if (typeof document !== 'undefined') {
+  const unzoom = () => {
+    const z = window.outerWidth / window.innerWidth
+    document.documentElement.style.setProperty('--unzoom', z > 0.2 && z < 6 ? String(+(1 / z).toFixed(3)) : '1')
+  }
+  unzoom(); window.addEventListener('resize', unzoom); window.addEventListener('load', unzoom)
+}
+
 if (typeof document !== 'undefined') document.addEventListener('error', e => {
   const t = e.target
   if (!t || !t.getAttribute || t.dataset.fb) return

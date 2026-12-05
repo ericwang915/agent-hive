@@ -167,6 +167,16 @@ function usageOf(o) {
 const BROKEN_SESSION = /system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified/i
 const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
 
+// Claude Code's sign-in was turned away: its login expired, was revoked or replaced, or another claude process was renewing it at that moment.
+// Claude Code has already renewed and resent once by then. signInWhy: the reason alone, without "Failed to authenticate" and "Please run /login"
+const AUTH_FAILED = /failed to authenticate|api error:\s*401\b|invalid bearer token|invalid api key|oauth (access )?token (has expired|revoked|is invalid)|login expired|login reached its time limit|could not refresh your login|please run \/login|^\s*not logged in/im
+const authFailed = text => AUTH_FAILED.test(String(text || ''))
+function signInWhy(text) {
+  const l = String(text || '').trim().split('\n')[0].replace(/^failed to authenticate[.:]?\s*/i, '').replace(/^api error:\s*401\s*/i, '').replace(/\s*[·•]\s*please run \/login.*$/i, '')
+  return l.split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '').slice(0, 160) || 'no reason given'
+}
+const SIGN_IN = 'open Terminal, type claude and press Return, then type /login'      // how to sign in again
+
 // Claude Code reports a session's running cost, earlier runs of a resumed session included. What a run cost is the rise since the last report
 // for the same session (mark: {sid, usd}); with no mark for it, the whole figure. A run with no tokens (a local command, a request the API
 // turned away) cost nothing and leaves the mark as it was, so a cost it did not report shows up in the next rise
@@ -239,7 +249,7 @@ const kTok = n => (n >= 1000 ? (n / 1000).toFixed(n < 100000 ? 1 : 0) + 'k' : St
 
 // onPartial: the reply as it is being written ({text}), {thinking: true} while the model thinks, null once the full message has arrived
 function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = () => {}, onPartial = () => {}) {
-  let buf = '', delta = '', plain = [], live = '', spoke = false
+  let buf = '', delta = '', plain = [], live = '', spoke = false, apiErr = ''
   const steps = new Set()
   const say = text => { spoke = true; emit({ role: 'assistant', text }) }
   // Antigravity: a conversation is a row of steps. A reply arrives as text_delta pieces of an agent_response step; a tool step is ACTIVE, then DONE or ERROR
@@ -315,6 +325,11 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
       }
       case 'assistant':
         if (!sub.sub) { live = ''; onPartial(null) }
+        if (o.error || o.is_api_error_message) {          // an API error Claude Code writes as a reply ("Failed to authenticate. API Error: 401 …"): an error, said once
+          const t = (o.message && Array.isArray(o.message.content) ? o.message.content : []).filter(c => c.type === 'text').map(c => str(c.text)).join('\n').trim()
+          if (t && !sub.sub) { apiErr = t; emit({ role: 'error', text: t }) }      // a sub-agent's: its bee hears of it in the tool's result
+          break
+        }
         for (const c of (o.message && Array.isArray(o.message.content) ? o.message.content : [])) {
           if (c.type === 'text' && c.text && c.text.trim()) emit({ role: 'assistant', text: c.text, ...sub })
           else if (c.type === 'tool_use') emit({ ...toolEntry(c.name, c.input, c.id), ...sub })
@@ -344,7 +359,11 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         break
       }
       case 'result':
-        if (o.is_error) emit({ role: 'error', text: str(o.result || o.error || (Array.isArray(o.errors) && o.errors.length ? o.errors.join('\n') : '') || o.subtype || 'Something went wrong') })
+        if (o.is_error) {
+          const t = str(o.result || o.error || (Array.isArray(o.errors) && o.errors.length ? o.errors.join('\n') : '') || o.subtype || 'Something went wrong')
+          if (t.trim() !== apiErr) emit({ role: 'error', text: t })
+        }
+        apiErr = ''
         break
       case 'error': emit({ role: 'error', text: str(o.message || o.error || 'Something went wrong') }); break
       case 'turn.failed': emit({ role: 'error', text: str((o.error && o.error.message) || o.error || o.message || 'This turn failed') }); break
@@ -609,7 +628,7 @@ function pickName(used = [], rnd = Math.random) {
 }
 
 module.exports = { HEADLESS_OFF, BEE_SYS, mcpPrefix, parseInit,
-  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, slotKey, usageOf, brokenSession, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
+  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, slotKey, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
   EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, syncWorktree, worktreeDiff, wtPath,
   validGitUrl, validBranch, gitSteps, gitPlanText, sameUrl, parseRemote, prUrl, repoLabel,

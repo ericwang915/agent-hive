@@ -240,6 +240,19 @@ const mcpConfig = a => JSON.stringify({ mcpServers: { hive: { command: process.e
 
 function fail(a, text) { log(a, { role: 'error', text }); a.status = 'error'; event(a, first(text, 200), 'error', true); teamResult(a, text, 'ERROR'); push() }
 
+// Claude Code's sign-in turned away before anything was done: the same message goes once more after a pause, in case another claude process was
+// renewing the sign-in just then. Once per 5 minutes for a bee or a group, so a login that is really gone fails the second time and says how to sign in
+const SIGNIN_WAIT = Number(process.env.HIVE_SIGNIN_WAIT) || 15000      // HIVE_SIGNIN_WAIT: shorter in tests
+const signinTry = new Map()                              // bee or group id → { at, timer }
+function signinAgain(id, fn) {
+  const t = signinTry.get(id)
+  if (t && Date.now() - t.at < 5 * 60000) return false
+  const x = { at: Date.now(), timer: setTimeout(() => { x.timer = null; fn() }, SIGNIN_WAIT) }
+  signinTry.set(id, x)
+  return true
+}
+function signinCancel(id) { const t = signinTry.get(id); if (t && t.timer) { clearTimeout(t.timer); t.timer = null } }
+
 function run(a, prompt, why = 'manual', meta = {}) {
   if (!alive(a) || !prompt) return
   if (procs.has(a.id) || a.status === 'setup' || folderBusy(a))
@@ -285,10 +298,12 @@ function run(a, prompt, why = 'manual', meta = {}) {
   a.status = 'running'; a.runStart = a.lastRunAt = Date.now(); if (!one) a.sessionCwd = cwd; delete a.interrupted
   const said = [], use = { usd: 0, tin: 0, tout: 0 }
   let partial = null, partialTimer = null          // the reply while it streams, sent to the chat window at most every 70ms
-  let lastErr = '', lastLog = '', done = false, noChrome = false, acted = false
+  let lastErr = '', lastLog = '', done = false, noChrome = false, acted = false, authErr = ''
   const parser = core.makeParser(
     e => {
-      if (e.role === 'assistant' && !e.sub) said.push(e.text); if (e.role === 'error') lastErr = e.text; if (e.role === 'tool') acted = true; log(a, e)
+      if (e.role === 'assistant' && !e.sub) said.push(e.text); if (e.role === 'error') lastErr = e.text; if (e.role === 'tool') acted = true
+      if (e.role === 'error' && a.engine === 'claude' && core.authFailed(e.text)) return void (authErr = e.text)      // said when the run ends, with what to do
+      log(a, e)
       // the bee reached for the browser and nothing answered: say what is missing, once per run
       if (a.chrome && !noChrome && e.role === 'out' && CHROME_OFF.test(e.text)) {
         noChrome = true
@@ -338,6 +353,20 @@ function run(a, prompt, why = 'manual', meta = {}) {
         if (!procs.has(a.id)) drainFolder(a)             // nothing started (a dropped command, the budget, a busy folder): the queue goes on
         return
       }
+    }
+    // Claude Code's sign-in was turned away. Before anything was done, the same message goes once more after a pause; otherwise, or when that
+    // fails too, the error says how to sign in again
+    if (authErr) {
+      const why1 = core.signInWhy(authErr)
+      if (!p.interrupted && a.status === 'running' && !acted && !said.length && signinAgain(a.id, () => { if (alive(a)) run(a, prompt, why, { ...meta, flow: meta.flow || (a.ctx || {}).flow, shown: true }) })) {
+        a.status = 'idle'; delete a.runStart; delete a.interrupted
+        log(a, { role: 'system', text: `Claude Code's sign-in was turned away (${why1}). Trying once more in ${Math.round(SIGNIN_WAIT / 1000)} seconds, in case another Claude Code was renewing it just then` })
+        push(); updatePower()
+        return
+      }
+      lastErr = `Claude Code's sign-in was turned away (${why1}). To sign in again, ${core.SIGN_IN}. Then send the message again`
+      log(a, { role: 'error', text: lastErr })
+      if (code === 0) code = 1                            // a failure, whatever the exit code
     }
     const clean = a.status === 'running' && code === 0 && !p.interrupted
     if (a.status === 'running') {
@@ -451,6 +480,7 @@ const actions = {
   unqueue(a) { a.queue = [] },
   stop(a) {
     denyAll(a)
+    signinCancel(a.id)
     a.queue = []
     const g = setups.get(a.id)
     if (g) { a.needsSetup = true; try { g.kill('SIGTERM') } catch {} }
@@ -1041,7 +1071,7 @@ function queenRun(r, prompt, tidy) {
     if (e.role === 'tool') acted = true
     if (tidy) { if (e.role === 'error') err = e.text; else if (!viaTools && e.role === 'assistant') said.push(e.text); return }
     if (e.role === 'assistant') { spoke = true; if (viaTools) roomLog(r, { ...QUEEN, kind: 'say', text: e.text }); else said.push(e.text) }
-    else if (e.role === 'error') { bad = e.text; if (viaTools) roomLog(r, { ...QUEEN, kind: 'error', text: e.text }) }
+    else if (e.role === 'error') { bad = e.text; if (viaTools && !core.authFailed(e.text)) roomLog(r, { ...QUEEN, kind: 'error', text: e.text }) }      // a sign-in turned away is said when the turn ends
     else if (e.role === 'tool' && /list_bees$/.test(e.name)) roomLog(r, { ...QUEEN, kind: 'system', text: 'Queen looked at the bees in the group' })
   }, sid => { r.sessionId = sid }, u => { use.usd += u.usd; use.tin += u.tin; use.tout += u.tout }, cx => { r.context = { ...(r.context || {}), ...cx }; roomsPush() })
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
@@ -1065,7 +1095,8 @@ function queenRun(r, prompt, tidy) {
     addSpend(null, use)
     let again = ''
     if (state.rooms.includes(r)) {
-      const why = e ? e.message : code ? first(bad || errLine(err) || `exit code ${code}`, 200) : !viaTools && !tidy && !said.join('').trim() ? first(bad || errLine(err) || 'it said nothing', 200) : ''
+      const authBad = !e && viaTools && core.authFailed(bad)      // Claude Code's sign-in turned away: a failure, whatever the exit code
+      const why = e ? e.message : code || authBad ? first(bad || errLine(err) || `exit code ${code}`, 200) : !viaTools && !tidy && !said.join('').trim() ? first(bad || errLine(err) || 'it said nothing', 200) : ''
       // her saved session cannot be picked up again: not this CLI's fault, so no handing over. The next turn starts a new session from the end of the chat;
       // unless she already used a tool in this turn, that turn is this message again
       const broken = !e && resumed && !r.stopped && core.brokenSession([bad, err].join('\n'))
@@ -1075,7 +1106,12 @@ function queenRun(r, prompt, tidy) {
         roomLog(r, { ...QUEEN, kind: 'system', text: `Queen's earlier session could not be resumed (its saved record is damaged or missing). ${tidy ? 'She starts a new one from the last messages of this chat' : 'She sent this message again in a new session, starting from the last messages of this chat'}` })
       }
       else if (broken) roomLog(r, { ...QUEEN, kind: 'error', text: 'Queen\'s session broke during this turn (its saved record is damaged or missing) after she had started acting, so the message was not sent again. The next message starts a new session' })
-      else if (why && !r.stopped && handOver(why)) {}
+      // Claude Code's sign-in turned away before she did anything: the same message once more after a pause; when that fails too, another CLI takes over if there is one
+      else if (authBad && !tidy && !r.stopped && !acted && !spoke && !m.turnDispatch.length && signinAgain('room:' + r.id, () => { if (state.rooms.includes(r)) queenRun(r, prompt) })) {
+        m.turns--
+        roomLog(r, { ...QUEEN, kind: 'system', text: `Claude Code's sign-in was turned away (${core.signInWhy(bad)}). Queen tries once more in ${Math.round(SIGNIN_WAIT / 1000)} seconds, in case another Claude Code was renewing it just then` })
+      }
+      else if (why && !r.stopped && handOver(authBad ? `its sign-in was turned away: ${core.signInWhy(bad)}` : why)) { if (authBad) roomLog(r, { ...QUEEN, kind: 'system', text: `To use Claude Code again, ${core.SIGN_IN}` }) }
       else if (e) roomLog(r, { ...QUEEN, kind: 'error', text: `Queen failed to start: ${e.message}` })
       else if (tidy && r.stopped) {}
       else if (tidy && !viaTools) {                          // close the long session; the next message opens a new one with her notes, or with the end of the chat when she wrote none
@@ -1086,7 +1122,7 @@ function queenRun(r, prompt, tidy) {
         roomLog(r, { ...QUEEN, kind: 'system', text: notes ? `Queen's conversation summed up (it held about ${core.kTok(was)} tokens); she carries on from her notes` : 'Queen could not sum up her conversation; she carries on from the last messages of this chat' })
       }
       else if (tidy) roomLog(r, { ...QUEEN, kind: 'system', text: r.context && r.before && r.context.used < r.before ? `Queen's conversation compacted: ${core.kTok(r.before)} → ${core.kTok(r.context.used)} tokens` : 'Queen could not compact her conversation; carrying on as it is' })
-      else if (why && !r.stopped) roomLog(r, { ...QUEEN, kind: 'error', text: `Queen failed (${brainLabel(eng)}): ${why}` })
+      else if (why && !r.stopped) roomLog(r, { ...QUEEN, kind: 'error', text: authBad ? `Claude Code's sign-in was turned away (${core.signInWhy(bad)}), so Queen could not answer. To sign in again, ${core.SIGN_IN}. Then send the message again` : `Queen failed (${brainLabel(eng)}): ${why}` })
       else if (!viaTools && !r.stopped) { brainBad.delete(eng); r.chars = (r.chars || 0) + said.join('').length; if (r.sessionId) delete r.carry; try { again = await queenActs(r, said.join('\n\n')) } catch (x) { roomLog(r, { ...QUEEN, kind: 'error', text: `Queen's actions failed: ${x.message}` }) } }
       else if (!why) { brainBad.delete(eng); if (r.sessionId && !tidy) delete r.carry }
     }
@@ -1398,6 +1434,7 @@ function roomStop(r) {
   for (const q of Object.values(r.squads || {})) for (const id of q.active) ids.add(id)      // a running squad stops with the group
   r.squads = {}
   r.queue = []; r.stopped = true; r.gen = (r.gen || 0) + 1; r.batches = {}
+  signinCancel('room:' + r.id)
   r.mission = qt.newMission()                             // clear first, so the stopped bees do not wake Queen again
   const child = qprocs.get(r.id)
   if (child) { try { process.kill(-child.pid, 'SIGTERM') } catch {} }
