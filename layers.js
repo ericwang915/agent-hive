@@ -38,7 +38,7 @@ const words = (list, n = 8) => [...new Set((Array.isArray(list) ? list : []).map
 
 function addObs(l, o) {
   const obs = { id: 'o' + ++l.no, text: one(o.text), first: o.first, last: o.last || o.first, n: o.n || 1, facts: o.facts || [], state: o.state || 'on' }
-  for (const k of ['sec', 'kind', 'bee', 'early']) if (o[k]) obs[k] = o[k]
+  for (const k of ['sec', 'kind', 'bee', 'early', 'pin']) if (o[k]) obs[k] = o[k]
   l.obs.push(obs)
   return obs
 }
@@ -87,13 +87,40 @@ function reject(l, id, today) {
   return true
 }
 
+// What a bee saves while it works. The line is on the page at once (pin: it starts with a head start in rank, or a full page would push it off the same day)
+// → {op: 'add' | 'again' | 'wrong', id}
+function note(l, o, today) {
+  const text = one(o.text).replace(/[.。]$/, ''), had = l.obs.find(x => norm(x.text) === norm(text))
+  if (had && had.wrong) return { op: 'wrong', id: had.id }
+  const fact = { id: 'f' + ++l.nf, t: today, bee: o.bee || '', name: o.name || '', text, quote: '', about: [], also: [] }
+  l.facts.push(fact)
+  if (had) {
+    had.n++; had.last = later(had.last, today); had.facts.push(fact.id); had.pin = true
+    if (had.state === 'replaced') { had.state = 'kept'; delete had.by; delete had.why; delete had.until }
+    return { op: 'again', id: had.id }
+  }
+  return { op: 'add', id: addObs(l, { text, first: today, facts: [fact.id], sec: o.sec, pin: true }).id }
+}
+// The line of a memory that these words mean: the same words, or by far the most in common
+function find(l, text) {
+  const live = l.obs.filter(o => o.state !== 'replaced'), k = norm(text), same = live.find(o => norm(o.text) === k)
+  if (same || !k) return same || null
+  const parts = s => new Set(norm(s).match(/[a-z0-9_./-]+|[\u4e00-\u9fff]/g) || []), a = parts(text)
+  const score = o => { const b = parts(o.text); let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.max(a.size, b.size)) }
+  const top = live.map(o => ({ o, s: score(o) })).sort((x, y) => y.s - x.s)
+  return top[0] && top[0].s >= 0.6 && (!top[1] || top[0].s - top[1].s >= 0.1) ? top[0].o : null
+}
+function drop(l, id, today, why) { const o = l.obs.find(x => x.id === id); if (!o) return false; Object.assign(o, { was: o.state, state: 'replaced', until: today, why }); return true }
+function restore(l, id) { const o = l.obs.find(x => x.id === id); if (!o || o.state !== 'replaced') return false; o.state = o.was || 'kept'; o.pin = true; for (const k of ['was', 'until', 'why', 'by', 'wrong']) delete o[k]; return true }
+function erase(l, id) { const o = l.obs.find(x => x.id === id); if (!o) return false; l.obs = l.obs.filter(x => x !== o); l.facts = l.facts.filter(f => !o.facts.includes(f.id) || l.obs.some(x => x.facts.includes(f.id))); return true }
+
 // Which observations are on the page. The user's own lines always are; then the ones confirmed most and most recently.
 // A "state" observation (what is in progress, a version, a workaround) nobody confirmed for STALE days steps down
 function rank(l, key, today, alive) {
   const limit = key === 'hive' ? LIMIT.hive : LIMIT.bee
   const live = l.obs.filter(o => o.state !== 'replaced')
   if (alive) for (const o of live) if (o.bee && !alive.includes(o.bee)) Object.assign(o, { state: 'replaced', until: today, why: 'That bee was deleted' })
-  const score = o => (o.state === 'user' ? 1e6 : 0) + Math.min(o.n, 10) * 10 - Math.max(0, days(o.last, today)) * 0.25
+  const score = o => (o.state === 'user' ? 1e6 : 0) + (o.pin ? 60 : 0) + Math.min(o.n, 10) * 10 - Math.max(0, days(o.last, today)) * 0.25
   const cand = l.obs.filter(o => o.state !== 'replaced').sort((a, b) => score(b) - score(a) || (a.first < b.first ? -1 : 1))
   let n = 0
   for (const o of cand) {
@@ -235,4 +262,4 @@ function view(l) {
   }
 }
 
-module.exports = { LIMIT, STALE, SECS, file, load, save, remove, empty, norm, fromPage, syncFromPage, reject, rank, render, prompt, apply, view }
+module.exports = { LIMIT, STALE, SECS, file, load, save, remove, empty, norm, fromPage, syncFromPage, reject, note, find, drop, restore, erase, rank, render, prompt, apply, view }

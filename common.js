@@ -44,14 +44,21 @@ const RANK_LOOK = [
 ]
 
 // Bee: two antennae, rounded-rect body, a faint belly stripe, two eyes, two blush spots, a smile
-// anim = status name, picks the animation: running flaps + sways, idle floats gently, paused breathes slowly, sleeping shows z's, error shivers, setup wobbles, stopped is still and grey
+// anim = status name: how the wings are held, and the z's of a bee that sleeps. Nothing moves
 // ───────── Skins ─────────
-// A skin is who the bees are drawn as. "classic" is the drawing below; the others are pictures in skins/<id>/<colour>/:
-// seven faces (happy, grin, love, wow, flat, sad, sleep) and a few moving loops (a-run, a-idle, a-sleep, a-error), one set per bee colour
+// A skin is who the bees are drawn as. "classic" is the drawing below. The others that come with the app are sets of different characters, listed in
+// FACES (the kind, and the bee colour that goes with it), one picture each: skins/<id>/<place in the list>.webp, and their Queen in skins/<id>/q.webp.
+// A skin the user installed is one character in the eight bee colours instead, with a picture for each mood: skins/<id>/<colour>/<mood>.webp
 const SKIN_COLORS = ['#F2A97E', '#9CC9F0', '#A9D8B8', '#B8A4E8', '#F5B8CF', '#FFD27A', '#E8C48F', '#D9C2A3']      // the same list as COLORS in main.js
+const FACES = {
+  bee: [['Honey bee', 5], ['Bumblebee', 6], ['Carpenter bee', 3], ['Orchid bee', 2], ['Blue-banded bee', 1], ['Leafcutter bee', 2], ['Mason bee', 1], ['Red-tailed bumblebee', 0], ['Teddy bear bee', 6], ['Neon cuckoo bee', 1], ['Sweat bee', 2], ['Ashy mining bee', 7], ['Drone', 7], ['Stingless bee', 5], ['Giant hornet', 0], ['Yellowjacket', 5], ['Long-horned bee', 0], ['Blossom bee', 4], ['Snow bee', 1], ['Night bee', 3], ['Wool carder bee', 5], ["Wallace's giant bee", 7], ['Jewel wasp', 3], ['Hoverfly', 0], ['Sunflower bee', 5], ['Masked bee', 6], ['Squash bee', 0]],
+  maid: [['Classic maid', 4], ['Victorian maid', 7], ['French maid', 1], ['Kimono maid', 3], ['Qipao maid', 0], ['Cat maid', 0], ['Bunny maid', 4], ['Gothic maid', 3], ['Café maid', 5], ['Steampunk maid', 6], ['Sailor maid', 1], ['Robot maid', 1], ['Fox shrine maid', 0], ['Knight maid', 7], ['Elf maid', 2], ['Baker maid', 6], ['Witch maid', 3], ['Dragon maid', 2], ['Angel maid', 5], ['Snow maid', 1], ['Flower maid', 4], ['Highland maid', 0], ['Flamenco maid', 0], ['Hanbok maid', 4], ['Sari maid', 5], ['Panda maid', 7]],
+  butler: [['Classic butler', 7], ['Old steward', 7], ['Prince butler', 5], ['Samurai butler', 3], ['Changshan butler', 1], ['Fox butler', 0], ['Wolf butler', 1], ['Barista', 6], ['Bellhop', 0], ['Magician', 3], ['Steampunk butler', 6], ['Robot butler', 1], ['Vampire butler', 4], ['Chef', 5], ['Royal guard', 0], ['Gardener', 2], ['Detective', 6], ['Pirate', 0], ['Ship captain', 1], ['Wizard', 3], ['Highlander', 2], ['Cowboy', 6], ['Dragon butler', 2], ['Bear butler', 6], ['Sherwani butler', 5], ['Hanbok butler', 7]],
+}
 const SKINS = {
-  bee: { name: 'Honey bee', about: 'The hive’s own bees, drawn as stickers', loops: ['run', 'idle', 'sleep', 'error'] },
-  maid: { name: 'Maid café', about: 'Anime maids, one hair colour per bee', loops: ['run', 'idle', 'sleep', 'error'] },
+  bee: { name: 'Bees', about: 'Honey bee, bumblebee, orchid bee, hornet: every bee is another kind' },
+  maid: { name: 'Maids', about: 'From the Victorian housekeeper to the fox shrine maid' },
+  butler: { name: 'Butlers', about: 'Stewards, baristas, a magician, a samurai and a robot' },
   classic: { name: 'Classic', about: 'The simple bee Agent Hive started with', drawn: true },
 }
 const SKIN_DEFAULT = 'bee'
@@ -60,10 +67,9 @@ const setSkin = id => { SKIN = SKINS[id] ? id : SKIN_DEFAULT }
 // Extra skins the user installed: the same pictures, read from the data folder (dir) instead of the app
 const addSkins = list => {
   for (const id of Object.keys(SKINS)) if (SKINS[id].extra) delete SKINS[id]
-  for (const k of list || []) if (k && k.id && !SKINS[k.id]) SKINS[k.id] = { name: k.name, about: k.about, loops: k.loops || [], dir: k.dir, extra: true }
+  for (const k of list || []) if (k && k.id && !SKINS[k.id]) SKINS[k.id] = { name: k.name, about: k.about, dir: k.dir, extra: true }
   if (!SKINS[SKIN]) SKIN = SKIN_DEFAULT
 }
-const LOOP_OF = { running: 'run', setup: 'run', idle: 'idle', sleeping: 'sleep', error: 'error' }, LOOP_MIN = 26      // smaller than this an idle bee is a still picture
 const rgbOf = h => [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16) || 0)
 const skinIdx = color => {
   const i = SKIN_COLORS.indexOf(color)
@@ -72,19 +78,34 @@ const skinIdx = color => {
   SKIN_COLORS.forEach((x, k) => { const r = rgbOf(x), e = (r[0] - c[0]) ** 2 + (r[1] - c[1]) ** 2 + (r[2] - c[2]) ** 2; if (e < d) { d = e; best = k } })
   return best
 }
-// The picture sits on a canvas a quarter larger than the bee's box, so a hop or a swaying pigtail is not cut off
-function skinSvg(id, color, mood, size, crown, anim, extra, rank) {
-  const sk = SKINS[id], loop = LOOP_OF[anim], moving = loop && sk.loops.includes(loop) && (size >= LOOP_MIN || loop !== 'idle')
-  const file = `${sk.dir || 'skins/' + id}/${skinIdx(color)}/${moving ? 'a-' + loop : mood === 'sleep' && anim === 'paused' ? 'flat' : mood}.webp`
-  const gem = rank ? `<circle cx="34" cy="34" r="4.2" fill="${RANKS[rank].c}" stroke="#fff" stroke-width="1.3"/>` : ''
-  return `<svg class="bee img${moving ? ' lp' : ''}${anim ? ' a-' + anim : ''}" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+// A bee's face is '3', the third place in whatever skin is in use, or 'maid/3' when it was picked from another one. → [skin, place]
+const FACE = /^(?:([a-z][a-z0-9-]{0,23})\/)?(\d{1,3})$/
+function faceAt(who) {
+  const m = FACE.exec(who.face || ''), own = m && m[1] && SKINS[m[1]], id = own ? m[1] : SKIN, set = FACES[id]
+  if (!set) return [id, skinIdx(who.color)]
+  return [id, m && (own || !m[1]) ? +m[2] % set.length : Math.max(0, set.findIndex(f => f[1] === skinIdx(who.color)))]
+}
+// For a new bee: a kind nobody is yet, one that goes with its colour if there is one
+function freeFace(agents, color, id = SKIN) {
+  const set = FACES[id] || FACES.bee, used = new Set(agents.map(a => FACE.exec(a.face || '')).filter(m => m && (!m[1] || m[1] === id)).map(m => +m[2] % set.length))
+  const left = set.map((f, i) => i).filter(i => !used.has(i)), fit = left.find(i => set[i][1] === skinIdx(color))
+  return String(fit !== undefined ? fit : left.length ? left[0] : agents.length)
+}
+// The picture sits on a canvas a quarter larger than the bee's box, so an antenna is not cut off
+function skinSvg(id, n, mood, size, crown, anim, extra, rank) {
+  const set = FACES[id], file = (SKINS[id].dir || 'skins/' + id) + (set ? `/${crown ? 'q' : n}.webp` : `/${n}/${mood === 'sleep' && anim === 'paused' ? 'flat' : mood}.webp`)
+  const gem = rank ? `<circle class="gem" cx="34" cy="34" r="4.2" fill="${RANKS[rank].c}" stroke="#fff" stroke-width="1.3"/>` : ''
+  return `<svg class="bee img${anim ? ' a-' + anim : ''}" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
 <g class="bee-all"><image href="${file}" x="-5" y="-7.6" width="50" height="50"/>
-${crown ? '<path transform="translate(20 1.5) scale(.7) translate(-20 -12.5)" d="M13.5 12.5l-1.2-6.2 4.3 3 3.4-4.6 3.4 4.6 4.3-3-1.2 6.2z" fill="#F0A93B" stroke="#B9741A" stroke-width="1.2" stroke-linejoin="round"/>' : ''}${gem}${extra}</g>
+${crown && !set ? '<path transform="translate(20 1.5) scale(.7) translate(-20 -12.5)" d="M13.5 12.5l-1.2-6.2 4.3 3 3.4-4.6 3.4 4.6 4.3-3-1.2 6.2z" fill="#F0A93B" stroke="#B9741A" stroke-width="1.2" stroke-linejoin="round"/>' : ''}${gem}${extra}</g>
 <g class="zzz" fill="#7C83C9" font-family="Nunito, sans-serif" font-weight="800"><text class="z1" x="32" y="7" font-size="7">z</text><text class="z2" x="36.5" y="2.5" font-size="5">z</text></g>
 </svg>`
 }
-function beeSvg(color, mood = 'happy', size = 44, crown = false, anim = '', extra = '', rank = 0) {
-  if (!SKINS[SKIN].drawn) return skinSvg(SKIN, color, mood, size, crown, anim, extra, rank)
+// who: the bee, or just a colour
+function beeSvg(who, mood = 'happy', size = 44, crown = false, anim = '', extra = '', rank = 0) {
+  if (typeof who === 'string') who = { color: who }
+  const [id, n] = faceAt(who), color = who.color
+  if (!SKINS[id].drawn) return skinSvg(id, n, mood, size, crown, anim, extra, rank)
   const look = RANK_LOOK[rank] || {}, wf = look.wing ? look.wing[0] : '#fff', ws = look.wing ? look.wing[1] : '#CFE3F2', tip = look.tip || '#3A2E22'
   const eyes = mood === 'sleep'
     ? '<path d="M12.6 21.5h4.4M23 21.5h4.4" stroke="#3A2E22" stroke-width="1.7" stroke-linecap="round"/>'
@@ -124,12 +145,13 @@ const STICKER = {
   party: ['Party', 'grin', '<path d="M14.5 12.4L20 1.2l5.5 11.2z" fill="#B8A4E8" stroke="#8E76CF" stroke-width=".8" stroke-linejoin="round"/><circle cx="20" cy="1.6" r="1.6" fill="#F0A93B"/><circle cx="3.5" cy="7" r="1.1" fill="#E5484D"/><circle cx="36" cy="5" r="1.1" fill="#3FA66B"/><circle cx="37" cy="24" r="1" fill="#F0A93B"/><circle cx="2.8" cy="26" r="1" fill="#7EC4EA"/>'],
   zzz: ['Zzz', 'sleep', bold(31, 9.5, 8, '#7C83C9', 'z') + bold(36, 4.8, 6, '#7C83C9', 'z')],
 }
-const stickerSvg = (name, color, size = 84) => (STICKER[name] ? beeSvg(color || '#F6C86B', STICKER[name][1], size, false, '', STICKER[name][2]) : '')
+// who: the bee that sends it. The ones the user sends are a different character each
+const stickerSvg = (name, who, size = 84) => (STICKER[name] ? beeSvg(who || { color: '#F6C86B', face: String(Object.keys(STICKER).indexOf(name)) }, STICKER[name][1], size, false, '', STICKER[name][2]) : '')
 const queenSvg = (size = 44, mood = 'happy', anim = '') => beeSvg('#F6C86B', mood, size, true, anim)
 // The bee drawing for a bee's current status
-const beeOf = (a, size = 44) => beeSvg(a.color, moodOf(a.status), size, false, a.status, '', rankOf(a.xp).i)
+const beeOf = (a, size = 44) => beeSvg(a, moodOf(a.status), size, false, a.status, '', rankOf(a.xp).i)
 // The same bee with a fixed expression, for avatars in conversations
-const beeFace = (a, size = 28, mood = 'happy', anim = '') => beeSvg(a.color, mood, size, false, anim, '', rankOf(a.xp).i)
+const beeFace = (a, size = 28, mood = 'happy', anim = '') => beeSvg(a, mood, size, false, anim, '', rankOf(a.xp).i)
 // The rank next to a bee's name
 function rankChip(a) {
   const r = rankOf(a.xp)
@@ -137,44 +159,88 @@ function rankChip(a) {
 }
 
 const ic = (d, extra = '') => `<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`
+// Most of them are Lucide's (ISC licence), drawn on a grid of 24
+const lu = d => ic(`<g transform="scale(.6667)" stroke-width="2">${d}</g>`)
 const ICON = {
-  more: ic('<circle cx="3.5" cy="8" r="1.25" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.25" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.25" fill="currentColor" stroke="none"/>'),
+  more: lu('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
   play: ic('<path d="M5 3.2v9.6L12.5 8z" fill="currentColor" stroke="none"/>'),
   pause: ic('<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2"/>'),
   stop: ic('<rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor" stroke="none"/>'),
   resume: ic('<path d="M3 3.5v9M6.5 3.2v9.6L13.5 8z"/>'),
-  chat: ic('<path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3 2.5V11a2 2 0 0 1-1.5-2z"/>'),
+  chat: lu('<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>'),
   gear: ic('<g transform="scale(.6667)" stroke-width="2.1"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></g>'),
-  trash: ic('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.8M9.2 7v3.8"/>'),
-  branch: ic('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 2.5-7 3.5"/>'),
-  folder: ic('<path d="M2 4.5a1 1 0 0 1 1-1h3l1.4 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>'),
-  plus: ic('<path d="M8 3.2v9.6M3.2 8h9.6"/>'),
-  caret: ic('<path d="M4 6l4 4 4-4"/>'),
-  doc: ic('<path d="M9.5 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5zM9.5 2v3h3M6 8.5h4M6 11h4"/>'),
-  image: ic('<rect x="2.2" y="3" width="11.6" height="10" rx="1.4"/><circle cx="5.8" cy="6.4" r="1.1"/><path d="M2.6 11.6l3.3-3.1 2.5 2.2 2-1.7 3.2 2.8"/>'),
-  codefile: ic('<path d="M6 5.2L3.2 8 6 10.8M10 5.2L12.8 8 10 10.8"/>'),
-  newFile: ic('<path d="M9 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3M9 2l3.5 3.5V8M9 2v3.5h3.5M12 10.2v4M10 12.2h4"/>'),
-  newFolder: ic('<path d="M14 8V5.5a1 1 0 0 0-1-1H7.4L6 3H3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h5.5M12 10.2v4M10 12.2h4"/>'),
-  x: ic('<path d="M4 4l8 8M12 4l-8 8"/>'),
-  check: ic('<path d="M3.2 8.4l3 3 6.6-6.8"/>'),
-  search: ic('<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/>'),
+  trash: lu('<path d="M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
+  branch: lu('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
+  folder: lu('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>'),
+  plus: lu('<path d="M5 12h14M12 5v14"/>'),
+  caret: lu('<path d="M6 9l6 6 6-6"/>'),
+  caretR: lu('<path d="M9 18l6-6-6-6"/>'),
+  doc: lu('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8"/>'),
+  image: lu('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'),
+  codefile: lu('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 12.5L8 15l2 2.5M14 12.5l2 2.5-2 2.5"/>'),
+  newFile: lu('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M9 15h6M12 18v-6"/>'),
+  newFolder: lu('<path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>'),
+  x: lu('<path d="M18 6L6 18M6 6l12 12"/>'),
+  check: lu('<path d="M20 6L9 17l-5-5"/>'),
+  search: lu('<path d="M21 21l-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'),
   hive: ic('<path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><path d="M8 5.4l2.3 1.3v2.6L8 10.6 5.7 9.3V6.7z"/>'),
-  chart: ic('<path d="M2.5 13.5h11M4.5 11V7.5M8 11V3.5M11.5 11V6"/>'),
+  chart: lu('<path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3"/>'),
   sprout: ic('<path d="M8 14V7.5M8 9C8 6 6 4.2 2.8 4.2 2.8 7.2 4.8 9 8 9zM8 7.5c0-2.6 1.8-4.3 5.2-4.3 0 2.8-1.9 4.3-5.2 4.3z"/>'),
-  brain: ic('<path d="M6.2 2.6A2.1 2.1 0 0 0 4 4.7a2.2 2.2 0 0 0-1.5 2.9A2.3 2.3 0 0 0 3 11a2.2 2.2 0 0 0 3.2 2.2c.9-.3 1.8-1 1.8-2.2V4.4c0-1-.8-1.8-1.8-1.8zM9.8 2.6A2.1 2.1 0 0 1 12 4.7a2.2 2.2 0 0 1 1.5 2.9A2.3 2.3 0 0 1 13 11a2.2 2.2 0 0 1-3.2 2.2c-.9-.3-1.8-1-1.8-2.2"/>'),
-  refresh: ic('<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.8v2.6h-2.6"/>'),
-  terminal: ic('<rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M4.8 6.5L6.8 8l-2 1.5M8.4 10h2.8"/>'),
+  brain: lu('<path d="M12 18V5M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5M17.997 5.125a4 4 0 0 1 2.526 5.77M18 18a4 4 0 0 0 2-7.464M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517M6 18a4 4 0 0 1-2-7.464M6.003 5.125a4 4 0 0 0-2.526 5.77"/>'),
+  refresh: lu('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>'),
+  globe: lu('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>'),
+  target: lu('<circle cx="12" cy="12" r="9"/><path d="M22 12h-5M7 12H2M12 7V2M12 22v-5"/>'),
+  phone: lu('<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>'),
+  terminal: lu('<path d="M12 19h8M4 17l6-6-6-6"/>'),
   smile: ic('<circle cx="8" cy="8" r="6.2"/><path d="M5.6 9.6q2.4 2.4 4.8 0"/><circle cx="6" cy="6.6" r=".8" fill="currentColor" stroke="none"/><circle cx="10" cy="6.6" r=".8" fill="currentColor" stroke="none"/>'),
-  send: ic('<path d="M8 12.8V3.4M4 7.2l4-4 4 4" stroke-width="1.8"/>'),
-  link: ic('<path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7"/>'),
-  merge: ic('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="8" r="1.5"/><path d="M4.5 5v6M4.5 5c0 3 3 3 5.5 3"/>'),
-  pr: ic('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H8M9.5 3L8 4.5 9.5 6"/>'),
-  clock: ic('<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>'),
+  send: lu('<path d="M5 12l7-7 7 7M12 19V5"/>'),
+  link: lu('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  merge: lu('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>'),
+  pr: lu('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/>'),
+  copy: lu('<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+  undo: lu('<path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  house: lu('<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  bell: lu('<path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>'),
+  list: lu('<path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"/>'),
+  calendar: lu('<path d="M16 14v2.2l1.6 1M16 2v4M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M3 10h5M8 2v4"/><circle cx="16" cy="16" r="6"/>'),
+  layers: lu('<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83zM2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>'),
+  up: lu('<path d="M5 12l7-7 7 7M12 19V5"/>'),
+  bulb: lu('<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/>'),
+  ask: ic('<circle cx="8" cy="8" r="5.700"/><path d="M6.300 6.500a1.800 1.800 0 1 1 2.500 1.700c-.6.300-.8.600-.8 1.200M8 11.300v.1"/>'),
+  spark: ic('<path d="M7 2.500l1.200 3.300L11.500 7 8.200 8.200 7 11.500 5.800 8.200 2.500 7l3.300-1.200zM12 10.200l.6 1.600 1.600.6-1.600.6-.6 1.600-.6-1.600-1.600-.6 1.600-.6z"/>'),
+  split: lu('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>'),
+  pin: lu('<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'),
+  quote: lu('<path d="M20 18v-2a4 4 0 0 0-4-4H4M9 17l-5-5 5-5"/>'),
+  clock: lu('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
   crown: ic('<path d="M2.5 12h11M3 10.5l-.8-6 3.3 2.6L8 3.2l2.5 3.9 3.3-2.6-.8 6z"/>'),
-  moon: ic('<path d="M13 9.4A5.5 5.5 0 0 1 6.6 3a5.5 5.5 0 1 0 6.4 6.4z"/>'),
-  eye: ic('<path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.8"/>'),
-  edit: ic('<path d="M10.8 2.8l2.4 2.4L6 12.4l-3 .6.6-3z"/>'),
-  finder: ic('<path d="M2 4.5a1 1 0 0 1 1-1h3l1.4 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/><path d="M6 9.5l2 1.5 2-1.5"/>'),
+  moon: lu('<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>'),
+  eye: lu('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>'),
+  window: lu('<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6M21 3l-9 9M15 3h6v6"/>'),
+  dock: lu('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>'),
+  edit: lu('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/>'),
+  finder: lu('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2zM9 13l3 3 3-3M12 16v-6"/>'),
+  sidebar: lu('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>'),
+  left: lu('<path d="M12 19l-7-7 7-7M19 12H5"/>'),
+  right: lu('<path d="M5 12h14M12 5l7 7-7 7"/>'),
+  down: lu('<path d="M12 5v14M19 12l-7 7-7-7"/>'),
+  users: lu('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>'),
+  sliders: lu('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+  fork: lu('<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>'),
+  mic: lu('<path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>'),
+  shield: lu('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'),
+  files: lu('<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706zM5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/>'),
+  blocks: lu('<path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"/><rect x="14" y="2" width="8" height="8" rx="1"/>'),
+  coffee: lu('<path d="M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1M6 2v2"/>'),
+  pulse: lu('<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>'),
+  mute: lu('<path d="M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>'),
+  palette: lu('<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><path d="M13.5 6.5h.01M17.5 10.5h.01M6.5 12.5h.01M8.5 7.5h.01"/>'),
+  checks: lu('<path d="M13 5h8M13 12h8M13 19h8M3 17l2 2 4-4M3 7l2 2 4-4"/>'),
+  star: lu('<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>'),
+  heart: lu('<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>'),
+  zap: lu('<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>'),
+  megaphone: lu('<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14M8 6v8"/>'),
+  briefcase: lu('<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>'),
+  book: lu('<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'),
 }
 
 // ───────── Copy ─────────
@@ -334,10 +400,10 @@ const animT = () => `--t:${Math.round(performance.now())}`
 
 // A picture that does not load is never left as a broken image: a skin's picture falls back to the same face of the
 // built-in honey bee (an installed skin whose files went missing), a store preview to a drawn bee (offline)
-const skinFallback = href => { const m = String(href || '').match(/\/([0-7])\/((?:a-)?[a-z]+\.webp)$/); return m && !/^skins\/bee\//.test(href) ? `skins/bee/${m[1]}/${m[2]}` : '' }
+const skinFallback = href => { const m = String(href || '').match(/\/(\d+|q)(?:\/[a-z]+)?\.webp$/); return m && !/^skins\/bee\//.test(href) ? `skins/bee/${m[1]}.webp` : '' }
 // ⌘+ / ⌘− zoom the page but not the window's own buttons (close, minimize, zoom). --unzoom is 1 / the page zoom, so the room kept for them
 // stays the same on screen: max(84px, calc(84px * var(--unzoom))). The window is as wide as its page, so outerWidth / innerWidth is the zoom
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && window === window.top) {          // a chat inside the main window has no window buttons to keep clear of
   const unzoom = () => {
     const z = window.outerWidth / window.innerWidth
     document.documentElement.style.setProperty('--unzoom', z > 0.2 && z < 6 ? String(+(1 / z).toFixed(3)) : '1')
@@ -356,5 +422,63 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
   }
 }, true)
 
+// ───────── Chats ─────────
+// A bee's Home Chat is the bee itself. Every further chat is a record of its own that falls back to the bee for everything it does not
+// say (engine, model, folder, role), so only what belongs to one conversation is kept apart: its session, its queue, how it is doing
+const CHAT_OWN = ['sessionId', 'sessionCwd', 'context', 'given', 'costMark', 'queue', 'qhold', 'ctx', 'tail', 'approvals', 'asks', 'hand', 'runStart', 'lastRunAt', 'lastEndAt', 'lastCost', 'interrupted',
+  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff']
+function asChat(bee, rec) {
+  const base = Object.create(bee)
+  for (const k of CHAT_OWN) base[k] = undefined
+  base.status = 'idle'; base.schedule = { mode: 'manual' }
+  return Object.assign(Object.create(base), rec)
+}
+// The pages: the bees and chats as the main process sent them, each chat put back on top of its bee
+function takeBees(S, d) {
+  S.agents = d.agents
+  const by = new Map(d.agents.map(a => [a.id, a]))
+  S.chats = (d.chats || []).filter(c => by.has(c.bee)).map(c => asChat(by.get(c.bee), c))
+}
+// What a chat is called until the user names it: the start of its first message
+function titleFrom(text) {
+  const l = String(text || '').split('\n').map(x => x.replace(/^[#>*\-\s]+/, '').replace(/[*`]/g, '').trim()).find(Boolean) || ''
+  return l.length > 48 ? l.slice(0, 47).trimEnd() + '…' : l
+}
+// Which of a bee's chats the sidebar shows, in order: the ones that wait for the user, the ones at work, then the newest.
+// A chat that has been quiet for a day folds away unless it is open in a tab. → {rows, older}
+const CHAT_QUIET = 24 * 3600000
+const chatWaits = c => !!((c.approvals && c.approvals.length) || (c.asks && c.asks.length) || c.hand)
+const chatAt = c => (c.status === 'running' ? Date.now() : c.lastEndAt || c.lastRunAt || c.createdAt || 0)
+function chatRows(list, open = [], now = Date.now()) {
+  const rank = c => (chatWaits(c) ? 0 : c.status === 'running' ? 1 : 2)
+  const sorted = [...list].sort((a, b) => rank(a) - rank(b) || chatAt(b) - chatAt(a))
+  const live = c => rank(c) < 2 || open.includes(c.id) || (c.queue && c.queue.length)
+  const shown = c => live(c) || (c.kind === 'chat' && now - chatAt(c) < CHAT_QUIET)
+  const older = sorted.filter(c => !shown(c) && c.kind !== 'look')
+  return older.length < 2 && older.every(c => c.kind === 'chat') ? { rows: sorted.filter(c => shown(c) || older.includes(c)), older: [] } : { rows: sorted.filter(shown), older }
+}
+
+// The same inside a sentence: "today 18:00"
+const midText = d => whenText(d).replace(/^(Today|Tomorrow|Yesterday)/, m => m.toLowerCase())
+
+// Small things a page keeps for itself between starts
+const saved = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) || or } catch { return or } }, keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
+
+// A small dialog in the page. → {v: what the pressed button is called, and every named field} or null
+function popup(html, onOpen) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog'), f = document.createElement('div')
+    d.className = 'dlg1'; f.innerHTML = html; d.appendChild(f)
+    document.body.appendChild(d)
+    let out = null
+    d.addEventListener('mousedown', e => { d._down = e.target === d })          // a drag that ends outside does not close it
+    d.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { out = b.dataset.v; d.close() } else if (e.target === d && d._down) d.close() })
+    d.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && (e.metaKey || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'))) { e.preventDefault(); const b = d.querySelector('.btn.primary[data-v]'); if (b) b.click() } })
+    d.addEventListener('close', () => { const vals = Object.fromEntries([...d.querySelectorAll('[name]')].map(i => [i.name, i.type === 'checkbox' ? i.checked : i.value])); d.remove(); resolve(out ? { v: out, ...vals } : null) })
+    d.showModal()
+    if (onOpen) onOpen(d)
+  })
+}
+
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

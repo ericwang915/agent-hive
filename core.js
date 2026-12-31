@@ -1,14 +1,22 @@
 // Pure logic: engines and command lines, scheduling, output parsing, relay planning, git / worktree helpers. No Electron dependency.
 'use strict'
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
+const fs = require('fs'), path = require('path'), { execFile, execFileSync } = require('child_process')
 const Team = require('./team')
-const { upIds } = Team
+const { upIds } = Team, bt = require('./beetools'), web = require('./browsertools'), SAYS = { ...bt.SAYS, ...web.SAYS }
 
 const MAX_ROUNDS = 3, TEAM_MAX = 6
 const pad = n => String(n).padStart(2, '0')
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bee'
+// The folder of a new bee: its name in any language, numbered when there is one already
+const KEPT = new Set(['memory', 'skills'])
+function folderFor(name, taken) {
+  const base = String(name || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'bee'
+  let n = base, i = 2
+  while (KEPT.has(n) || taken(n)) n = `${base}-${i++}`
+  return n
+}
 
 // ───────── Engines ─────────
 const m = (flag, a) => (a.model ? [flag, a.model] : [])
@@ -16,7 +24,12 @@ const m = (flag, a) => (a.model ? [flag, a.model] : [])
 // Also off: Claude Code's own cross-session messaging and scheduling. A bee asked to "tell Wasabi" would otherwise message unrelated Claude sessions on this Mac
 const HEADLESS_OFF = 'Artifact,ArtifactComments,ArtifactData,ExitPlanMode,ListAgents,SendMessage,CronCreate,CronDelete,CronList,ScheduleWakeup'
 // Kept fixed (no names in it), so it never invalidates a session's prompt cache
-const BEE_SYS = 'You are running as a "bee" inside Agent Hive, a desktop app that runs several coding agents side by side. The other bees are separate agents in their own folders; your tools cannot see or reach them. To pass something to another bee, write @Name followed by exactly what you need from it, on a line of its own in your reply: Agent Hive delivers it when the two of you share a group. Schedules are set in the Agent Hive app, not by you.'
+const BEE_IS = 'You are running as a "bee" inside Agent Hive, a desktop app that runs several coding agents side by side. The other bees are separate agents in their own folders'
+const BEE_SYS = BEE_IS + '; your tools cannot see or reach them. To pass something to another bee, write @Name followed by exactly what you need from it, on a line of its own in your reply: Agent Hive delivers it when the two of you share a group. Schedules are set in the Agent Hive app.'
+// The same for a bee that has the app's own tools
+const BEE_TOOLS_SYS = BEE_IS + '. You have tools for Agent Hive itself (the "hive" server): remember and forget for your long-term memory, task for your task list, automation for work at set times, ask_user when only the user can decide, ask_bee and hand_off to reach another bee, chats for your other conversations with the user. When the user corrects you or tells you a lasting preference, call remember right then, in the same round. Use hand_off or automation only when asked to. In a group you can also write @Name followed by exactly what you need from that bee, on a line of its own: Agent Hive delivers it.'
+// Added for a bee that has the built-in browser
+const BROWSER_SYS = ' You also have a web browser of your own, shown to the user beside this chat: the browser_ tools of the same server. Use it to look at pages, try out what you build on localhost and do things on sites. Sign-ins, captchas and payments go to the user with browser_handoff.'
 // An MCP server's tools are named mcp__<server>__<tool>; disallowing "mcp__<server>" removes all of them from the session
 const mcpPrefix = name => 'mcp__' + String(name).replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '')      // "claude.ai Interactive Brokers (IBKR)" → claude_ai_Interactive_Brokers_IBKR
 // What a Claude Code session reports when it starts: its MCP servers (with how many tools each brings) and its skills
@@ -36,25 +49,28 @@ const ENGINES = {
     label: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', url: 'https://code.claude.com/docs/en/setup', models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
     // Exact versions, so the button says what runs; the aliases opus / sonnet / haiku / fable still work when typed
     names: { 'claude-fable-5-2': 'Fable 5.2', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' },
-    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', BEE_SYS, ...m('--model', a),
-      // ctx.mcp: the approval card is attached. Always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
+    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a),
+      // ctx.mcp: the app's own server, with the bee's tools (ctx.tools) and the approval card. The card is used always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
       // waits for an OK. Such a bee cannot skip permissions outright: with full access the app allows everything but the browser itself
       ...(a.permission === 'full' && !card(a, ctx) ? ['--dangerously-skip-permissions']
         : ['--permission-mode', a.permission === 'plan' ? 'plan' : 'acceptEdits',
-          ...(card(a, ctx) ? ['--mcp-config', ctx.mcp, '--permission-prompt-tool', 'mcp__hive__approve'] : [])]),
+          ...(card(a, ctx) ? ['--permission-prompt-tool', 'mcp__hive__approve'] : []),
+          ...(ctx.mcp && ctx.tools ? ['--allowedTools', [...bt.ALLOWED, ...(ctx.browser ? web.ALLOWED : [])].join(',')] : [])]),
+      ...(ctx.mcp && (ctx.tools || card(a, ctx)) ? ['--mcp-config', ctx.mcp] : []),
       // no skills: Claude Code's skills and slash commands are left out. Not for a command such as /compact, which this flag would also switch off
       ...(a.noSkills && !String(p).startsWith('/') ? ['--disable-slash-commands'] : []),
       // the user's own Chrome, through the Claude in Chrome extension.
       // An "ask" rule for the whole browser server: Claude Code would otherwise let most of its tools through without a question
       ...(a.chrome ? ['--chrome', '--settings', '{"permissions":{"ask":["mcp__claude-in-chrome"]}}'] : []),
       // built-in tools only: leave out the MCP servers from the user's own Claude Code setup (their tool lists ride along on every round)
-      ...(a.noMcp ? ['--strict-mcp-config', ...(card(a, ctx) ? [] : ['--mcp-config', '{"mcpServers":{}}'])] : []),
-      ...(a.sessionId ? ['--resume', a.sessionId] : [])],
+      ...(a.noMcp ? ['--strict-mcp-config', ...(ctx.mcp && (ctx.tools || card(a, ctx)) ? [] : ['--mcp-config', '{"mcpServers":{}}'])] : []),
+      // fork: a copy of the session goes on, from the reply given (at) or from its end; the first one stays as it is
+      ...(a.sessionId ? ['--resume', a.sessionId, ...(a.fork ? ['--fork-session', ...(a.fork.at ? ['--resume-session-at', a.fork.at] : [])] : [])] : [])],
   },
   codex: {
     label: 'Codex CLI', cmd: 'codex', install: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex', models: ['gpt-5.3-codex', 'gpt-5.2'],
     args: (a, p) => ['exec', '--json', '--skip-git-repo-check', ...m('-m', a),
-      ...(a.permission === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write']),
+      ...(a.kind === 'look' ? ['-s', 'read-only'] : a.permission === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write']),
       ...(a.sessionId ? ['resume', a.sessionId] : []), p],
   },
   gemini: {
@@ -62,7 +78,7 @@ const ENGINES = {
     // The folder is trusted through the environment: --skip-trust only exists from 0.39 on, and older versions stop at an option they do not know
     env: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
     args: (a, p) => ['-p', p, '-o', 'stream-json', ...m('-m', a),
-      a.permission === 'full' ? '--yolo' : '--approval-mode=auto_edit',
+      a.kind === 'look' ? '--approval-mode=plan' : a.permission === 'full' ? '--yolo' : '--approval-mode=auto_edit',
       ...(a.sessionId ? ['--resume', 'latest'] : [])],
   },
   'cursor-agent': {
@@ -77,7 +93,7 @@ const ENGINES = {
   antigravity: {
     label: 'Antigravity', cmd: 'agy', url: 'https://antigravity.google/docs/getting-started?tab=cli', models: [],
     args: (a, p) => ['-p', p, '--output-format', 'stream-json', ...m('--model', a),
-      ...(a.permission === 'full' ? ['--dangerously-skip-permissions'] : ['--mode', 'accept-edits']),
+      ...(a.kind === 'look' ? ['--mode', 'plan'] : a.permission === 'full' ? ['--dangerously-skip-permissions'] : ['--mode', 'accept-edits']),
       ...(a.sessionId ? ['--conversation', a.sessionId] : [])],
   },
   // DeepSeek Harness. The model comes from its own configuration; "--" keeps a prompt that starts with a dash from being read as an option
@@ -88,6 +104,9 @@ const ENGINES = {
   },
   custom: { label: 'Custom command', cmd: '', template: '' },
 }
+
+// The CLIs that can be told to only read (a look around, kind 'look', uses that); the others would be free to write
+const READS = ['claude', 'codex', 'gemini', 'antigravity']
 
 // Templates are split on whitespace and never go through a shell; {prompt} is replaced by the prompt, or appended if absent
 function templateArgs(tpl, prompt) {
@@ -146,6 +165,17 @@ function slotKey(s, d = new Date()) {
   return hm(d) < (s.time || '09:00') ? null : `${ymd(d)} ${s.time || '09:00'}`
 }
 
+// The last time a schedule was due, up to a month back, for what runs late after the Mac was off or asleep. → {key, at} | null
+function lastDue(s, now = new Date()) {
+  if (!s) return null
+  if (s.mode === 'interval' || s.mode === 'adhoc') { const key = slotKey(s, now); return key && { key, at: s.mode === 'adhoc' ? new Date(s.at) : now } }
+  for (let i = 0; i < 32; i++) {
+    const d = i ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 23, 59) : now, key = slotKey(s, d)
+    if (key) return { key, at: new Date(key.replace(' ', 'T')) }
+  }
+  return null
+}
+
 // ───────── Output parsing ─────────
 const num = v => (typeof v === 'number' && isFinite(v) ? v : 0)
 function usageOf(o) {
@@ -164,7 +194,7 @@ function usageOf(o) {
 
 // A saved session the CLI cannot pick up again: its record is damaged (often after a run that ended badly: stopped halfway, out of quota) or gone.
 // Every resume of it fails the same way, so the run starts a new session instead
-const BROKEN_SESSION = /system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified/i
+const BROKEN_SESSION = /no message found with message|system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified/i
 const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
 
 // Claude Code's sign-in was turned away: its login expired, was revoked or replaced, or another claude process was renewing it at that moment.
@@ -196,6 +226,8 @@ function descOf(input) {
   return j === '{}' ? '' : j
 }
 const toolEntry = (name, input, tid) => {
+  const own = /^mcp__hive__(\w+)$/.exec(name || ''), say = own && SAYS[own[1]]      // the app's own tools read as what they do
+  if (say) { const i = input || {}, desc = str(i.text || i.question || i.task || i.name || i.op); return { role: 'tool', name: say, input, desc, tid, text: desc ? `${say}: ${desc.slice(0, 200)}` : say } }
   const desc = descOf(input)
   return { role: 'tool', name: name || 'tool', input, desc, tid, text: `${name || 'tool'}(${desc.split('\n')[0].slice(0, 200)})` }
 }
@@ -331,7 +363,7 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
           break
         }
         for (const c of (o.message && Array.isArray(o.message.content) ? o.message.content : [])) {
-          if (c.type === 'text' && c.text && c.text.trim()) emit({ role: 'assistant', text: c.text, ...sub })
+          if (c.type === 'text' && c.text && c.text.trim()) emit({ role: 'assistant', text: c.text, ...sub, ...(o.uuid ? { uid: o.uuid } : {}) })
           else if (c.type === 'tool_use') emit({ ...toolEntry(c.name, c.input, c.id), ...sub })
         }
         break
@@ -339,6 +371,11 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         for (const c of (o.message && Array.isArray(o.message.content) ? o.message.content : []))
           if (c.type === 'tool_result') emit({ ...outEntry(c.content, c.tool_use_id), ...sub })
         break
+      case 'rate_limit_event': {                           // "rejected": the plan's limit is used up; resetsAt says when it is over
+        const r = o.rate_limit_info || {}
+        if (r.status === 'rejected' && !r.isUsingOverage) emit({ role: 'limit', until: num(r.resetsAt) * 1000 })
+        break
+      }
       case 'system':
         if (o.subtype === 'status' && o.status === 'compacting') emit({ role: 'system', text: 'Compacting the conversation…' })
         else if (o.subtype === 'compact_boundary') {
@@ -534,17 +571,62 @@ function repoInfo(dir) {
 }
 const headOf = dir => tryGit(dir, ['rev-parse', '--verify', '-q', 'HEAD'])
 
+// The real index, copied for speed. It keeps its time: git compares that with a file's to know when a change in the same second has to be looked for
+function copyIndex(real, idx) { try { const st = fs.statSync(real); fs.copyFileSync(real, idx); fs.utimesSync(idx, st.atime, st.mtime) } catch { fs.rmSync(idx, { force: true }) } }
 // Save the workspace as it is now (untracked files included) as a commit, without touching the user's index / branch
 function snapshot(dir, idx) {
   const top = git(dir, ['rev-parse', '--show-toplevel'])
   const real = path.resolve(dir, git(dir, ['rev-parse', '--git-path', 'index']))
   fs.mkdirSync(path.dirname(idx), { recursive: true })
-  try { fs.copyFileSync(real, idx) } catch { fs.rmSync(idx, { force: true }) }   // copy the real index for speed
+  copyIndex(real, idx)
   const env = { GIT_INDEX_FILE: idx, ...IDENT }
   git(top, ['add', '-A', ':/'], { env })
   const tree = git(top, ['write-tree'], { env })
   const head = headOf(top)
   return git(top, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-m', 'hive snapshot'], { env })
+}
+
+// The same without holding up the app: each git command runs on its own, and a folder that takes too long is given up on. → the commit, or ''
+function gitAsync(dir, args, env, ms = 20000) {
+  return new Promise((resolve, reject) => execFile('git', args, { cwd: dir, env: { ...process.env, ...env }, timeout: ms, maxBuffer: 64 << 20 }, (e, out) => (e ? reject(e) : resolve(String(out).trim()))))
+}
+// New files that git does not ignore are copied into the repo's object store. A folder full of video is left alone: it would grow by that much
+const SNAP_MAX = 200 << 20
+async function snapshotAsync(dir, idx, max = SNAP_MAX) {
+  const top = await gitAsync(dir, ['rev-parse', '--show-toplevel']), real = path.resolve(dir, await gitAsync(dir, ['rev-parse', '--git-path', 'index']))
+  const fresh = (await gitAsync(top, ['ls-files', '-o', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+  let size = 0
+  for (const f of fresh.slice(0, 20001)) { try { size += (await fs.promises.lstat(path.join(top, f))).size } catch {} }
+  if (size > max || fresh.length > 20000) throw new Error('Too much to keep a copy of')
+  fs.mkdirSync(path.dirname(idx), { recursive: true }); copyIndex(real, idx)
+  const env = { GIT_INDEX_FILE: idx, ...IDENT }
+  await gitAsync(top, ['add', '-A', ':/'], env)
+  const tree = await gitAsync(top, ['write-tree'], env), head = headOf(top)
+  return gitAsync(top, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-m', 'hive snapshot'], env)
+}
+// What differs between now and a snapshot, inside dir. → [{file, st: 'A' | 'M' | 'D'}], as it reads from the snapshot to now
+function changedSince(dir, sha, idx) { const top = git(dir, ['rev-parse', '--show-toplevel']); return between(dir, sha, snapshot(dir, idx)).filter(x => x.st !== 'D' || !isFile(path.join(top, x.file))) }
+// Reads as deleted and is there: git was told to ignore it since. No copy is kept of such a file, so it is left alone
+const isFile = p => { try { return !fs.lstatSync(p).isDirectory() } catch { return false } }
+// A repo of its own inside the folder (160000) is left out: git keeps only which commit it is at, so its files cannot be put back
+function between(dir, from, to) {
+  const list = git(dir, ['diff', '--raw', '--no-renames', '-z', from, to, '--', '.']).split('\0'), out = []
+  for (let i = 0; i + 1 < list.length; i += 2) { const [was, is, , , st] = list[i].split(' '); if (was !== ':160000' && is !== '160000') out.push({ st: st[0], file: list[i + 1] }) }
+  return out
+}
+// Puts the files inside dir back to a snapshot; now: a snapshot of how they are. The user's index and branch stay as they are. → how many files changed
+function restoreTo(dir, sha, now, idx) {
+  const top = git(dir, ['rev-parse', '--show-toplevel']), list = between(dir, sha, now), gone = list.filter(x => x.st === 'A').map(x => x.file)
+  const env = { GIT_INDEX_FILE: idx }
+  git(top, ['read-tree', sha], { env })
+  for (const f of gone) {                                // first, as a new file may stand where a folder has to come back
+    const p = path.join(top, f)
+    try { fs.unlinkSync(p) } catch (e) { if (e.code !== 'ENOENT') throw new Error(`${f} could not be removed (${e.code}), so not all files were put back`) }
+    for (let d = path.dirname(p); d.startsWith(top + path.sep); d = path.dirname(d)) try { fs.rmdirSync(d) } catch { break }      // folders that are empty now
+  }
+  const back = list.filter(x => x.st === 'M' || x.st === 'T' || (x.st === 'D' && !isFile(path.join(top, x.file)))).map(x => x.file)
+  for (let i = 0; i < back.length; i += 200) git(top, ['checkout-index', '-f', '--', ...back.slice(i, i + 200)], { env })
+  return back.length + gone.length
 }
 
 function syncWorktree(top, wt, snap) {
@@ -588,15 +670,6 @@ function gitSteps(ws, url, branch) {
 }
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '').replace(/\.git$/, '')
 const sameUrl = (a, b) => normUrl(a) === normUrl(b)
-function gitPlanText(plan) {
-  return {
-    clone: 'Folder is empty; the repo will be cloned into it on hatch',
-    remote: 'Folder is a git repo with no origin; origin will be added (no fetch, nothing overwritten)',
-    init: 'Folder already has files; will run git init and add origin (no fetch, existing files untouched)',
-    same: 'Folder is already bound to this remote; nothing to do',
-    error: plan.error || 'Cannot bind',
-  }[plan.kind]
-}
 
 // origin → {host, repo: 'owner/repo'}; null for local paths
 function parseRemote(origin) {
@@ -614,23 +687,10 @@ function prUrl(origin, branch) {
 }
 const repoLabel = url => { const r = parseRemote(url); return r ? r.repo : path.basename(String(url || '').replace(/\.git$/, '').replace(/\/+$/, '')) }
 
-// ───────── Name pool ─────────
-const NAMES = ['Bumble', 'Honey', 'Buzz', 'Pollen', 'Nectar', 'Clover', 'Maple', 'Sunny', 'Pip', 'Mochi', 'Peanut', 'Biscuit',
-  'Waffle', 'Pudding', 'Daisy', 'Poppy', 'Willow', 'Hazel', 'Olive', 'Basil', 'Sage', 'Juniper', 'Fern', 'Moss', 'Pebble',
-  'Sprout', 'Truffle', 'Cocoa', 'Latte', 'Miso', 'Tofu', 'Kiwi', 'Mango', 'Peach', 'Plum', 'Fig', 'Lemon', 'Ginger', 'Pepper',
-  'Nutmeg', 'Saffron', 'Acorn', 'Bramble', 'Thistle', 'Marigold', 'Dandelion', 'Buttercup', 'Zinnia']
-// Unused names first; once all are taken, append a number
-function pickName(used = [], rnd = Math.random) {
-  const taken = new Set(used.map(s => String(s).toLowerCase()))
-  const free = NAMES.filter(n => !taken.has(n.toLowerCase()))
-  if (free.length) return free[Math.floor(rnd() * free.length)]
-  for (let i = 2; ; i++) { const n = NAMES[Math.floor(rnd() * NAMES.length)] + i; if (!taken.has(n.toLowerCase())) return n }
-}
-
-module.exports = { HEADLESS_OFF, BEE_SYS, mcpPrefix, parseInit,
-  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, slotKey, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
+module.exports = { BROWSER_SYS, HEADLESS_OFF, BEE_SYS, BEE_TOOLS_SYS, mcpPrefix, parseInit,
+  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
-  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, syncWorktree, worktreeDiff, wtPath,
-  validGitUrl, validBranch, gitSteps, gitPlanText, sameUrl, parseRemote, prUrl, repoLabel,
-  NAMES, pickName, slug, ymd, hm, pad,
+  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, changedSince, restoreTo, syncWorktree, worktreeDiff, wtPath,
+  validGitUrl, validBranch, gitSteps, sameUrl, parseRemote, prUrl, repoLabel,
+  slug, folderFor, ymd, hm, pad,
 }

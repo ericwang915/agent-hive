@@ -1,17 +1,18 @@
-// Minimal MCP stdio server: Claude's --permission-prompt-tool asks Agent Hive for approval through it.
-// Newline-delimited JSON-RPC; a single tool, approve.
+// The MCP stdio server a Claude bee gets: approve (Claude's --permission-prompt-tool asks Agent Hive through it) and the bee's own tools (beetools.js, browsertools.js).
+// Newline-delimited JSON-RPC.
 'use strict'
 const http = require('http')
-const { HIVE_PORT, HIVE_TOKEN, HIVE_AGENT } = process.env
+const { TOOLS } = require('./beetools'), web = require('./browsertools')
+const { HIVE_PORT, HIVE_TOKEN, HIVE_AGENT, HIVE_BROWSER } = process.env
 
 const send = o => process.stdout.write(JSON.stringify(o) + '\n')
 const deny = message => ({ behavior: 'deny', message })
 
-function ask(body) {
+function ask(body, url = '/approve') {
   return new Promise(resolve => {
     const data = JSON.stringify(body)
     const req = http.request({
-      host: '127.0.0.1', port: HIVE_PORT, path: '/approve', method: 'POST',
+      host: '127.0.0.1', port: HIVE_PORT, path: url, method: 'POST',
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-hive-token': HIVE_TOKEN || '' },
     }, res => {
       let out = ''
@@ -38,8 +39,12 @@ async function handle(msg) {
   const { id, method, params = {} } = msg
   if (method === 'initialize')
     return send({ jsonrpc: '2.0', id, result: { protocolVersion: params.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'hive', version: '1.0.0' } } })
-  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: [TOOL] } })
+  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: [TOOL, ...TOOLS, ...(HIVE_BROWSER ? web.TOOLS : [])] } })
   if (method === 'tools/call') {
+    if (params.name !== 'approve') {
+      const got = await ask({ agent: HIVE_AGENT, tool: params.name, args: params.arguments || {} }, '/bee'), bad = got && (got.error || got.behavior === 'deny' && got.message)
+      return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(bad || got.text || 'Done') }, ...(got && got.image ? [{ type: 'image', data: got.image, mimeType: 'image/jpeg' }] : [])], isError: !!bad } })
+    }
     const args = params.arguments || {}, input = args.input || {}
     const got = await ask({ agent: HIVE_AGENT, tool: args.tool_name, input, tid: args.tool_use_id })
     const decision = got && got.behavior === 'allow' ? { behavior: 'allow', updatedInput: input } : deny((got && got.message) || 'Not approved')

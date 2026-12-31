@@ -7,7 +7,7 @@ const { pathToFileURL } = require('url')
 
 const REPO = 'ericwang915/agent-hive'
 const BASE = process.env.HIVE_SKINS || `https://github.com/${REPO}/releases/download/skins/`      // tests: packs served from somewhere else
-const BUILT_IN = ['bee', 'maid', 'classic']
+const BUILT_IN = ['bee', 'maid', 'butler', 'classic']
 const MOODS = ['happy', 'grin', 'love', 'wow', 'flat', 'sad', 'sleep'], LOOPS = ['run', 'idle', 'sleep', 'error'], COLOURS = 8
 const MAX_ZIP = 40 << 20, MAX_FILE = 2 << 20
 const ID = /^[a-z][a-z0-9-]{1,23}$/

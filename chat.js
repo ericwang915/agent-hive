@@ -2,19 +2,25 @@
 'use strict'
 const $ = s => document.querySelector(s)
 const ID = new URLSearchParams(location.search).get('id')
-let S = { engines: [], home: '', agents: [] }, A = null, tab = 'chat', atts = [], lastRole = '', changesData = null, changesLoading = false
+const EMBED = new URLSearchParams(location.search).has('embed') && window !== window.top          // inside the main window, on the bee's page
+if (EMBED) document.documentElement.classList.add('embed')
+document.documentElement.classList.add('on-chat')
+let S = { engines: [], home: '', agents: [] }, A = null, tab = 'chat', atts = [], changesData = null, changesLoading = false
 const el = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html != null) d.innerHTML = html; return d }
 const eng = () => S.engines.find(e => e.id === A.engine) || { label: A.engine, models: [], template: null }
 const act = (name, text, opts) => call('action', ID, name, text, opts)
 const hmTime = t => hmOf(new Date(t))
+const find1 = id => S.agents.find(a => a.id === id) || (S.chats || []).find(c => c.id === id)      // this page shows a bee's Home Chat, or one of its other chats
+const beeId1 = () => A.bee || A.id
 const baseDir = () => A.sessionCwd || A.workspace
 const isLead = () => Team.isLead(S.agents, A)
 
 // ───────── Timeline ─────────
-const tl = $('#tl'), pane = $('#pane-chat')
+let tl = $('#tl')
+const pane = $('#pane-chat')
 const nearBottom = () => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120
 const toBottom = () => { pane.scrollTop = pane.scrollHeight }
-const WHY = { event: () => 'Event', squad: e => `Squad job from ${e.from || 'the group'}`, queen: () => 'From Queen', room: () => 'From group', schedule: () => 'Scheduled', resume: () => 'Auto-resume', handoff: e => `Relay from ${e.from || 'upstream'}`, feedback: e => `Review from ${e.from || 'Reviewer'}` }
+const WHY = { event: () => 'Event', squad: e => `Squad job from ${e.from || 'the group'}`, queen: () => 'From Queen', room: () => 'From group', schedule: () => 'Scheduled', resume: () => 'Auto-resume', bee: e => `From ${e.from || 'another bee'}`, handoff: e => `Relay from ${e.from || 'upstream'}`, feedback: e => `Review from ${e.from || 'Reviewer'}` }
 const IMG_RE = /(?<![\w:/.~-])((?:~\/|\.{0,2}\/)?[\w\-.@\u4e00-\u9fa5]+(?:\/[\w\-.@\u4e00-\u9fa5]+)*\.(?:png|jpe?g|gif|webp|svg))(?![\w/])/gi
 
 function galleryOf(text, html, stamp) {
@@ -84,7 +90,7 @@ function setLive(p) {
   const stick = nearBottom()
   thinking = !!(p && p.thinking)
   if (p && p.text) {
-    if (!liveNode) { liveNode = el('step a live', `${lastRole === 'assistant' ? '' : `<span class="mark">${beeFace(A, 18)}</span>`}<div class="md"></div>`); tl.appendChild(liveNode) }
+    if (!liveNode) { liveNode = el('step a live', '<div class="md"></div>'); tl.appendChild(liveNode) }
     liveNode.querySelector('.md').innerHTML = replyHtml(p.text)
   } else if (liveNode && !thinking) { liveNode.remove(); liveNode = null }
   updWorking()
@@ -103,132 +109,301 @@ function editDiff(name, i) {
   return h ? `<div class="diff tdiff">${h}</div>` : ''
 }
 
+// ───────── Steps in grey ─────────
+// What a tool did, in words: [icon, while it goes on, once it is done, what several of them are counted as]
+const DOING = {
+  Bash: ['terminal', 'Running', 'Ran', 'command'], Read: ['doc', 'Reading', 'Read', 'file'], Write: ['edit', 'Writing', 'Wrote', 'edit'], Edit: ['edit', 'Editing', 'Edited', 'edit'], MultiEdit: ['edit', 'Editing', 'Edited', 'edit'], NotebookEdit: ['edit', 'Editing', 'Edited', 'edit'],
+  Grep: ['search', 'Searching for', 'Searched for', 'search'], Glob: ['search', 'Looking for', 'Looked for', 'search'], ToolSearch: ['search', 'Looking for a tool', 'Looked for a tool', 'search'], WebSearch: ['globe', 'Searching the web for', 'Searched the web for', 'search'], WebFetch: ['globe', 'Reading', 'Read', 'page'],
+  Task: ['users', 'Sub-agent at work:', 'Sub-agent:', 'sub-agent'], Agent: ['users', 'Sub-agent at work:', 'Sub-agent:', 'sub-agent'], Skill: ['book', 'Using the skill', 'Used the skill', 'skill'],
+  TodoWrite: ['checks', 'Updating its steps', 'Updated its steps', ''], TaskCreate: ['checks', 'Adding a step:', 'Added a step:', ''], TaskUpdate: ['checks', 'Updating its steps', 'Updated its steps', ''],
+}
+const COUNTS = { command: ['Ran', 'command'], file: ['read', 'file'], edit: ['edited', 'file'], search: ['searched', 'time'], page: ['read', 'page'], 'sub-agent': ['used', 'sub-agent'], skill: ['used', 'skill'], tool: ['used', 'tool'] }
+function doing(e) {
+  const i = e.input && typeof e.input === 'object' ? e.input : {}, d = DOING[e.name], first = String(e.desc || '').split('\n')[0].slice(0, 300), mcp = /^mcp__(.+)__(.+?)$/.exec(e.name || '')
+  if (mcp) return { icon: 'blocks', now: 'Using', did: 'Used', kind: 'tool', what: `${mcp[2].replace(/_+/g, ' ')}`, more: mcp[1].replace(/^claude_ai_/, '').replace(/_+/g, ' ') }
+  if (!d) return { icon: 'blocks', now: `${e.name}`, did: `${e.name}`, kind: 'tool', what: first }
+  const path = i.file_path || i.notebook_path || (d[3] === 'file' && i.path), file = typeof path === 'string' && path
+  return { icon: d[0], now: d[1], did: d[2], kind: d[3], file, code: !file && !i.description && (e.name === 'Bash' || e.name === 'Grep' || e.name === 'Glob'),
+    what: /^(TodoWrite|TaskUpdate|ToolSearch)$/.test(e.name) ? '' : file ? baseOf(file) : e.name === 'Bash' && i.description ? String(i.description).slice(0, 200) : e.name === 'TaskCreate' ? String(i.subject || '') : e.name === 'Skill' ? String(i.skill || i.name || first) : /^(Task|Agent)$/.test(e.name) ? String(i.description || first).slice(0, 200) : first }
+}
+function toolNode(e) {
+  const w = doing(e), i = e.input && typeof e.input === 'object' ? e.input : {}, diff = editDiff(e.name, i), n = document.createElement('details')
+  const add = /p"/.test(diff) ? countLines(i, 'new') : 0, del = countLines(i, 'old')
+  n.className = 'tool wait'; n._w = w; n.dataset.tid = e.tid || ''; n.title = String(e.desc || '').slice(0, 1200)
+  n.innerHTML = `<summary>${ICON[w.icon] || ICON.blocks}<span class="ell"><span class="vb sweep">${esc(w.now)}</span>${w.what ? ` <b class="${w.code ? 'mono' : ''}">${esc(w.what)}</b>` : ''}${w.more ? ` · ${esc(w.more)}` : ''}</span>${diff ? `<span class="n"><i>+${add}</i> <u>−${del}</u></span>` : ''}${ICON.caretR}</summary>${e.name === 'Bash' && e.desc ? `<div class="out cmd">${esc(String(e.desc).slice(0, 4000))}</div>` : ''}${diff}`
+  if (w.file) n.querySelector('b').dataset.fp = w.file
+  n.classList.toggle('bare', n.children.length === 1)
+  return n
+}
+function countLines(i, k) {
+  const len = s => (typeof s === 'string' && s ? s.replace(/\n$/, '').split('\n').length : 0), key = k + '_string'
+  return Array.isArray(i.edits) ? i.edits.reduce((n, x) => n + len(x && x[key]), 0) : k === 'new' ? len(i.new_string != null ? i.new_string : i.content) : len(i.old_string)
+}
+// Steps that follow each other are one line: what is going on, or how much was done
+function putTool(node, sub) {
+  let g = tl.lastElementChild
+  if (!g || !g.matches('.runs') || g.classList.contains('sub') !== sub) { g = el('runs one' + (sub ? ' sub step' : ''), `<button class="sum"></button><div class="in1"></div>`); tl.appendChild(g) }
+  g.lastElementChild.appendChild(node); g.classList.toggle('one', g.lastElementChild.children.length === 1)
+  sumUp(g)
+}
+function sumUp(g) {
+  if (!g || g.classList.contains('one')) return
+  const all = [...g.lastElementChild.children], now = all.filter(n => n.classList.contains('wait')).pop(), sum = g.firstElementChild
+  let icon = 'blocks', html
+  if (now) { icon = now._w.icon; html = `<span class="ell sweep">${esc(now._w.now)} ${esc(now._w.what)}</span>` }
+  else {
+    const n = {}, files = {}
+    for (const x of all) { const k = x._w.kind; if (!k) continue; (files[k] = files[k] || new Set()).add(x._w.file || x._w.what); n[k] = (n[k] || 0) + 1 }
+    const parts = Object.keys(n).map(k => { const c = k === 'file' || k === 'edit' ? files[k].size : n[k], [v, w] = COUNTS[k]; return `${v.toLowerCase()} ${c} ${w}${c === 1 ? '' : 's'}` }), bad = all.filter(x => x.classList.contains('bad')).length, only = Object.keys(n)
+    icon = only.length === 1 ? all[0]._w.icon : 'checks'
+    html = `<span class="ell">${esc(((parts.join(', ') || 'updated its steps') + (bad ? ` · ${bad} failed` : '')).replace(/^./, c => c.toUpperCase()))}</span>`
+  }
+  html = ICON[icon] + html + ICON.caretR
+  if (sum._h !== html) { sum._h = html; sum.innerHTML = html }
+}
+function toolDone(t, text) {
+  if (!t.classList.contains('wait')) return
+  t.classList.remove('wait')
+  const vb = t.querySelector('.vb'); vb.classList.remove('sweep'); vb.textContent = t._w.did
+  if (/^\s*(<tool_use_error>|Error:|Exit code [1-9])/.test(text || '')) t.classList.add('bad')
+  sumUp(t.closest('.runs'))
+}
+
+// ───────── Entries ─────────
+const iconBtn = (a, icon, title) => `<button class="ib" data-ua="${a}" title="${title}">${ICON[icon]}</button>`
+const ATT_MARK = '\n\nAttachments (read these paths directly):\n'
+let older = 0, olderBusy = false                          // where the page shown starts, and whether an earlier one is being put in front of it
 function addEntry(e, live) {
-  const stick = nearBottom()
+  const stick = live && nearBottom()          // asks the page for its layout: once per entry would make a long conversation slow to open
   if (live && liveNode) { liveNode.remove(); liveNode = null }
   const sub = e.sub ? ' sub' : ''
   $('#empty') && $('#empty').remove()
   let node = null
   switch (e.role) {
     case 'user': {
-      const tag = WHY[e.why] ? `<span class="u-tag">${esc(WHY[e.why](e))}</span>` : ''
-      node = el('step user', `<div class="u-meta">${tag}<time>${hmTime(e.t)}</time></div><div class="u-box${e.text.length > 700 ? ' clip' : ''}">${esc(e.text)}</div>`)
+      const tag = WHY[e.why] ? `<span class="u-tag">${esc(WHY[e.why](e))}</span>` : '', at = e.text.indexOf(ATT_MARK), text = at < 0 ? e.text : e.text.slice(0, at)
+      const files = at < 0 ? [] : e.text.slice(at + ATT_MARK.length).split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean), long = text.length > 600 || text.split('\n').length > 8
+      node = el('step user', `${tag}${files.length ? `<div class="u-att">${files.map(attTile).join('')}</div>` : ''}<div class="u-box${long ? ' clip' : ''}">${esc(text)}</div>${long ? '<button class="u-more" data-ua="more">Show the whole message</button>' : ''}
+        <div class="acts1"><time title="${esc(new Date(e.t).toLocaleString())}">${hmTime(e.t)}</time>${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('fork', 'fork', 'Start another chat from here')}${iconBtn('back', 'undo', 'Go back to here and edit')}</div>`)
+      node.dataset.t = e.t; node._text = text
       break
     }
     case 'assistant': {
       const html = replyHtml(e.text)
-      node = el('step a' + sub, `${lastRole === 'assistant' || sub ? '' : `<span class="mark">${beeFace(A, 18)}</span>`}<div class="md">${html}</div>`)
+      node = el('step a' + sub, `<div class="md">${html}</div>`)
+      node._text = e.text
+      for (const pre of node.querySelectorAll('.md pre')) pre.insertAdjacentHTML('beforeend', iconBtn('code', 'copy', 'Copy'))
       const g = galleryOf(e.text, html, e.t)
       if (g) node.appendChild(g)
       markPaths(node)
       break
     }
-    case 'tool':
-      node = el('step tool wait' + sub, `<span class="dot"></span><div class="t-head"><b>${esc(e.name)}</b> ${esc(String(e.input && e.input.description || '').slice(0, 160))}</div>
-        <div class="io"><div class="in"><span class="k">IN</span><span class="v">${esc(String(e.desc || '').split('\n')[0].slice(0, 400))}</span></div></div>${e.input && typeof e.input === 'object' ? editDiff(e.name, e.input) : ''}`)
-      node.dataset.tid = e.tid || ''
-      node.title = String(e.desc || '').slice(0, 1200)
-      { const fp = e.input && (e.input.file_path || e.input.path); if (typeof fp === 'string' && fp) { node.querySelector('.in .v').dataset.fp = fp; queuePaths(node) } }
+    case 'tool': {
+      const t = toolNode(e)
+      putTool(t, !!e.sub)
+      if (!olderBusy) stepsFrom(e)                        // an earlier page tells nothing about where its list stands now
+      queuePaths(t)
       break
+    }
     case 'out': {
-      const waiting = [...tl.querySelectorAll('.step.tool.wait')]
-      const t = waiting.find(n => e.tid && n.dataset.tid === e.tid) || (e.tid ? [...tl.querySelectorAll('.step.tool')].reverse().find(n => n.dataset.tid === e.tid && !n.querySelector('.out')) : null) || waiting[0]
+      const waiting = [...tl.querySelectorAll('.tool.wait')]
+      const t = waiting.find(n => e.tid && n.dataset.tid === e.tid) || (e.tid ? [...tl.querySelectorAll('.tool')].reverse().find(n => n.dataset.tid === e.tid && !n.querySelector('.out:not(.cmd)')) : null) || waiting[0]
       if (t) {
-        t.classList.remove('wait')
-        queuePaths(t)          // a file this tool just created exists now
         const text = String(e.text || '').trimEnd()
-        if (text) {
-          const o = el('out' + (text.split('\n').length > 4 || text.length > 320 ? ' long' : ''), `<span class="k">OUT</span><span class="v">${esc(text)}</span>`)
-          t.querySelector('.io').appendChild(o)
-        }
-        if (/^(Edit|MultiEdit|Write)$/.test(t.querySelector('.t-head b').textContent) && t.querySelector('.tdiff') && text.length < 400 && !/error/i.test(text)) { const o = t.querySelector('.out'); if (o) o.remove() }      // the diff already says it
-        const g = t.querySelector('.gallery') ? null : galleryOf(t.title + '\n' + text, '', e.t)      // pictures the tool made or read
-        if (g) t.appendChild(g)
+        toolDone(t, text)
+        queuePaths(t)          // a file this tool just created exists now
+        if (text && !(t.querySelector('.tdiff') && text.length < 400 && !/error/i.test(text))) { t.appendChild(el('out', esc(text))); t.classList.remove('bare') }      // of an edit the diff says it already
+        const run = t.closest('.runs'), g = run._pics ? null : galleryOf(t.title + '\n' + text, '', e.t)      // pictures the tool made or read stay in sight, under its line
+        if (g) { const box = el('pics'); box.appendChild(g); run._pics = true; run.after(box) }
       }
       break
     }
-    case 'error': node = el('step err', `<span class="dot"></span><div class="e-text">${esc(e.text)}</div>`); break
+    case 'memory': node = memoryEntry(e); break
+    case 'ask': node = el('sys q-asked', `Asked you: ${esc(e.text)}`); break
+    case 'answer': node = el('step user', `<div class="u-box">${esc(e.text)}</div>`); node._text = e.text; break
+    case 'limit': node = el('sys', `Usage limit reached. ${e.guess ? 'It did not say until when' : `It is over ${esc(midText(new Date(e.until)))}`}`); node.title = e.text || ''; break
+    case 'error': node = el('note1 err', `${ICON.ask}<span class="grow">${esc(e.text)}</span>`); break
     case 'log': {
       const last = tl.lastElementChild
       if (last && last.classList.contains('logblk')) { last.textContent += '\n' + e.text; last.scrollTop = last.scrollHeight }
       else node = el('logblk', esc(e.text))
       break
     }
-    case 'system': { const m = e.gate && /^(.*?\.)( .*)?$/s.exec(e.text); node = el('sys', m ? `<b class="gate-${esc(e.gate)}">${esc(m[1])}</b>${esc(m[2] || '')}` : esc(e.text)); break }
+    case 'system': {
+      const m = e.gate && /^(.*?\.)( .*)?$/s.exec(e.text), short = /^(Compacted\b|Context was full; compacted)/.test(e.text), going = /^(Compacting the conversation|This session holds |Context is \d+% full)/, last = () => { const n = tl.lastElementChild; return n && n.matches('.sys') && going.test(n.textContent) ? n : null }
+      if (short || going.test(e.text)) while (last()) last().remove()          // of a compaction only the outcome stays
+      node = el(e.cut || short ? 'cut' : 'sys', (m ? `<b class="gate-${esc(e.gate)}">${esc(m[1])}</b>${esc(m[2] || '')}` : esc(e.text)) + (e.to ? ` <button class="lnk" data-open="${esc(e.to)}">Open</button>` : ''))
+      break
+    }
     case 'run': {
-      tl.querySelectorAll('.step.tool.wait').forEach(n => n.classList.remove('wait'))
-      const tok = e.tin || e.tout ? `${fmtTok(e.tin || 0)} in / ${fmtTok(e.tout || 0)} out` : ''
-      const parts = e.interrupted ? ['Round interrupted', fmtDur(e.ms || 0)] : ['Round done', fmtDur(e.ms || 0), e.usd ? '$' + e.usd.toFixed(e.usd < 0.1 ? 3 : 2) : '', tok, e.code ? `exit ${e.code}` : e.code == null && e.signal ? e.signal : '']
-      node = el('runline', `<span>${parts.filter(Boolean).map(esc).join(' · ')}</span><time>${hmTime(e.t)}</time>`)
-      if (live) { loadChanges(true); refreshFiles(); if (tab === 'media') loadMedia(true) }
+      tl.querySelectorAll('.tool.wait').forEach(n => toolDone(n))
+      const answer = foldWork(e), took = fmtDur(e.ms || 0), tok = e.tin || e.tout ? `${fmtTok(e.tin || 0)} in / ${fmtTok(e.tout || 0)} out` : '', cost = e.usd ? '$' + e.usd.toFixed(e.usd < 0.1 ? 3 : 2) : ''
+      const end = e.interrupted ? `Interrupted after ${took}` : e.code ? `Ended with an error (exit ${e.code}) after ${took}` : e.code == null && e.signal ? `Ended (${e.signal}) after ${took}` : answer || (tl.lastElementChild && tl.lastElementChild.matches('.cut')) ? '' : `Done in ${took}`
+      if (answer) answer.appendChild(el('acts1', `${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('forkall', 'fork', 'Continue in another chat')}${iconBtn('top', 'up', 'To the question')}<time>${[hmTime(e.t), took, cost, tok].filter(Boolean).map(esc).join(' · ')}</time>`))
+      node = el('runline', esc(end)); node.hidden = !end
+      if (live) { markLast(); loadChanges(true); refreshFiles(); if (tab === 'media') loadMedia(true) }
       break
     }
   }
   if (node) tl.appendChild(node)
-  if (e.role !== 'out' && e.role !== 'log' && e.role !== 'system' && !e.sub) lastRole = e.role
-  if (e.role === 'user' && !WHY[e.why] && e.text && sent[sent.length - 1] !== e.text) sent.push(e.text)
-  if (live) { updWorking(); if (stick || e.role === 'user') toBottom() }
+  if (live && e.role === 'user' && !WHY[e.why] && node._text && sent[sent.length - 1] !== node._text) sent.push(node._text)
+  if (live) { updWorking(); if (e.role === 'user') drawMarks(); if (stick || e.role === 'user') toBottom() }
+}
+const attTile = p => (IMG_EXT.test(p) ? `<img src="${esc(fileUrl(p))}" data-img="${esc(p)}" title="${esc(p)}" alt="">` : `<span class="u-file" data-fp="${esc(p)}" title="${esc(p)}">${ICON.doc}<span class="ell">${esc(baseOf(p))}</span></span>`)
+// Only the latest answer keeps its buttons in sight
+function markLast() {
+  const box = $('#tl')
+  box.querySelectorAll('.step.a.last').forEach(n => n.classList.remove('last'))
+  const last = [...box.querySelectorAll('.step.a > .acts1')].pop()
+  if (last) last.parentElement.classList.add('last')
 }
 
-function updWorking() {
-  const on = A.status === 'running' && !tl.querySelector('.step.tool.wait') && !liveNode
-  let w = $('#working')
-  if (on && !w) { w = el('', '<span class="dot"></span><span class="wt"></span>'); w.id = 'working'; tl.after(w) }
-  if (on) w.querySelector('.wt').textContent = thinking ? 'Thinking…' : 'Working…'
-  if (!on && w) w.remove()
+// A page of the conversation is put together off the screen and then shown at once
+function addPage(p) {
+  const real = tl, box = document.createElement('div')
+  tl = box
+  try { p.entries.forEach(e => addEntry(e, false)) } finally { tl = real }
+  sent.unshift(...p.entries.filter(e => e.role === 'user' && !WHY[e.why] && e.text).map(e => e.text.split(ATT_MARK)[0]))
+  tl.prepend(...box.childNodes)
+  older = p.from
+  const b = $('#older')
+  if (b) b.remove()
+  if (older) { const more = el('', '<button class="btn sm ghost">Earlier messages</button>'); more.id = 'older'; tl.prepend(more) }
+  markLast(); drawMarks()
 }
+async function loadOlder() {
+  if (olderBusy || !older) return
+  olderBusy = true
+  const p = await hive.call('log', ID, older)
+  if (p && p.entries) { const h = pane.scrollHeight; addPage(p); pane.scrollTop += pane.scrollHeight - h }      // what was being read stays where it is
+  olderBusy = false
+}
+pane.addEventListener('scroll', () => { if (older && pane.scrollTop < 600) loadOlder() }, { passive: true })
+pane.addEventListener('click', e => { if (e.target.closest('#older')) loadOlder() })
+
+// Once a round is over, its steps fold into one line; the answer, errors and pictures stay in sight. Gives the answer back
+function foldWork(e) {
+  const round = []
+  for (let n = tl.lastElementChild; n && !n.matches('.step.user, .runline, .work'); n = n.previousElementSibling) round.unshift(n)
+  const answer = round.filter(n => n.matches('.step.a:not(.sub)')).pop()
+  const steps = round.slice(0, answer ? round.indexOf(answer) : 0).filter(n => n.matches('.runs, .step.a, .logblk, .sys:not(.q-asked)') && !n.querySelector('.gallery, .lnk, [class^=gate]'))
+  if (steps.some(n => n.matches('.runs'))) {
+    const d = document.createElement('details')
+    d.className = 'work'
+    d.innerHTML = `<summary>Worked for ${fmtDur(e.ms || 0)}${ICON.caretR}</summary><div class="in1"></div>`
+    steps[0].before(d); d.lastElementChild.append(...steps)
+  }
+  return answer
+}
+
+// While a round is on: how long, under everything else
+function updWorking() {
+  const on = A.status === 'running'
+  let w = $('#working')
+  if (on && !w) { w = el('', '<span class="wt sweep"></span>'); w.id = 'working'; $('#tl').after(w) }
+  if (!on) return void (w && w.remove())
+  const t = `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` for ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.firstElementChild
+  if (x.textContent !== t) x.textContent = t
+  x.classList.toggle('sweep', !liveNode && !tl.querySelector('.tool.wait'))          // one light at a time
+}
+
+// ───────── Marks and the way down ─────────
+const MARKS = 20
+function drawMarks() {
+  const us = [...$('#tl').querySelectorAll('.step.user')].slice(-MARKS), box = $('#marks')
+  box._us = us
+  box.innerHTML = us.length > 1 ? us.map((_, i) => `<button data-i="${i}" tabindex="-1"><i></i></button>`).join('') : ''
+  seeMarks()
+}
+let seeing = 0
+function seeMarks() {
+  if (seeing) return
+  seeing = requestAnimationFrame(() => {
+    seeing = 0
+    $('#down').hidden = tab !== 'chat' || pane.scrollHeight - pane.scrollTop - pane.clientHeight < 160
+    const box = $('#marks'), us = box._us || []
+    if (us.length < 2) return
+    const mid = pane.scrollTop + pane.clientHeight / 2
+    let at = 0; us.forEach((n, i) => { if (n.offsetTop <= mid) at = i })
+    ;[...box.children].forEach((b, i) => b.classList.toggle('on', i === at))
+  })
+}
+pane.addEventListener('scroll', seeMarks, { passive: true })
+const jumpTo = n => pane.scrollTo({ top: Math.max(0, n.offsetTop - 24), behavior: 'smooth' })
+const markOf = e => { const b = e.target.closest('[data-i]'); return b && ($('#marks')._us || [])[+b.dataset.i] }
+$('#marks').addEventListener('click', e => { const n = markOf(e); if (n) jumpTo(n) })
+$('#marks').addEventListener('mouseover', e => {
+  const n = markOf(e), old = $('#mark-tip'); if (old) old.remove()
+  if (!n) return
+  const tip = el('', esc(String(n._text || '').slice(0, 300))), r = e.target.closest('[data-i]').getBoundingClientRect(), c = $('#col').getBoundingClientRect()
+  tip.id = 'mark-tip'; tip.style.top = r.top - c.top + 5 + 'px'; $('#col').appendChild(tip)
+})
+$('#marks').addEventListener('mouseleave', () => { const t = $('#mark-tip'); if (t) t.remove() })
+$('#down').innerHTML = ICON.down
+$('#down').addEventListener('click', () => pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' }))
+pane.addEventListener('click', e => { const b = e.target.closest('.runs > .sum'); if (b) b.parentElement.classList.toggle('open') })
 
 // ───────── Header ─────────
 function renderHead() {
-  document.title = `${A.name} · ${A.task}`
-  const key = [A.color, A.status, rankOf(A.xp).i].join()
+  document.title = `${A.name} · ${A.bee ? A.title || 'Chat' : A.task}`
+  const key = [A.color, A.face, A.status, rankOf(A.xp).i].join()
   if ($('#h-bee')._k !== key) { $('#h-bee')._k = key; $('#h-bee').innerHTML = beeOf(A, 26) }
   if ($('#h-rank')) $('#h-rank').innerHTML = rankChip(A)
   $('#h-name').textContent = A.name
-  $('#h-task').textContent = '· ' + A.task; $('#h-task').title = 'Browse files'
+  $('#h-task').textContent = A.bee ? (EMBED ? '' : '· ') + (A.title || 'New chat') : EMBED ? '' : '· ' + A.task;
+  const sp = A.space && (S.spaces || []).find(x => x.id === A.space), br = sp ? sp.branch : A.isolate ? A.branch : A.git && A.git.branch, where = `${ICON.folder}<span class="ell">${esc(tilde(A.workspace, S.home))}</span>${br ? ICON.branch + `<span class="ell">${esc(br)}</span>` : ''}`
+  if ($('#where')._h !== where) { $('#where')._h = where; $('#where').innerHTML = where }
+  $('#h-task').title = 'Browse files'
   $('#h-n').textContent = A.changes && A.changes.files ? A.changes.files : ''
   $('#h-pill').innerHTML = pill(A.status)
-  const b = (a, icon, title, on) => `<button class="btn sm icon ghost${on ? ' on' : ''}" data-h="${a}" title="${title}">${ICON[icon]}</button>`
-  const html = (A.status === 'running' ? b('pause', 'pause', 'Pause') : '')
-    + (A.status === 'paused' || (A.needsSetup && A.status !== 'setup') || (['stopped', 'error', 'sleeping'].includes(A.status) && A.lastRunAt) ? b('continue', 'play', A.needsSetup ? 'Retry clone' : 'Resume') : '')
-    + (['running', 'paused', 'setup'].includes(A.status) ? b('stop', 'stop', 'Stop') : '') + b('edit', 'gear', 'Settings') + b('term', 'terminal', 'Terminal (⌃`)', !$('#term').hidden) + b('side', 'folder', 'Files sidebar (⌘B)')
+  const b = (a, icon, title, on) => `<button class="ib${on ? ' on' : ''}" data-h="${a}" title="${title}">${ICON[icon]}</button>`
+  const html = (canGoOn() ? `<button class="say" data-h="continue">${ICON.play}${A.needsSetup ? 'Retry clone' : 'Resume'}</button>` : '')
+    + (EMBED ? b('split', 'split', 'Another chat beside this one') : b('term', 'terminal', 'Terminal (⌃`)', !$('#term').hidden) + b('side', 'sidebar', 'Files sidebar (⌘B)', !$('#tree').hidden)) + b('more', 'more', 'More')
   if ($('#h-btns')._h !== html) { $('#h-btns')._h = html; $('#h-btns').innerHTML = html }
+}
+const canGoOn = () => A.status === 'paused' || (A.needsSetup && A.status !== 'setup') || (['stopped', 'error', 'sleeping'].includes(A.status) && !!A.lastRunAt)
+function moreMenu(x, y) {
+  const n = A.changes && A.changes.files, go = (label, icon, t, key) => ({ label, icon: ICON[icon], key, run: () => setTab(t) })
+  popMenu(x, y, [
+    go(`Changes${n ? ` (${n})` : ''}`, 'branch', 'changes', EMBED ? '' : '⌘2'), go('Files', 'files', 'files', EMBED ? '' : '⌘3'), go('Media', 'image', 'media', EMBED ? '' : '⌘4'), { label: 'Terminal', icon: ICON.terminal, key: '⌃`', run: () => toggleTerm() }, null,
+    { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, { label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) },
+    ...(A.status === 'running' ? [null, { label: 'Pause', icon: ICON.pause, run: () => act('pause') }] : []), ...(['running', 'paused', 'setup'].includes(A.status) ? [...(A.status === 'running' ? [] : [null]), { label: 'Stop', icon: ICON.stop, danger: true, run: () => act('stop') }] : []),
+  ])
 }
 $('#h-btns').addEventListener('click', e => {
   const h = (e.target.closest('[data-h]') || {}).dataset
   if (!h) return
   if (h.h === 'side') setSide($('#tree').hidden)
   else if (h.h === 'term') toggleTerm()
-  else if (h.h === 'edit') hive.call('editBee', A.id)
-  else if (h.h === 'stop') { if (confirm(`Stop ${A.name}?`)) act('stop') }
+  else if (h.h === 'split') parent.postMessage({ hive: 'split' }, '*')
+  else if (h.h === 'more') { const r = e.target.closest('[data-h]').getBoundingClientRect(); moreMenu(r.right - 210, r.bottom + 6) }
   else act(h.h)
 })
-function setTab(t) {
+// quiet: a file picked in the main window's panel, which has the tree already
+function setTab(t, quiet) {
   tab = t
+  document.documentElement.classList.toggle('on-chat', t === 'chat'); seeMarks(); $('#marks').hidden = t !== 'chat'
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t))
   for (const k of ['chat', 'changes', 'files', 'media']) $('#pane-' + k).hidden = t !== k
   if (t !== 'media') stopMedia()
   if (t === 'changes') loadChanges()
   else if (t === 'media') loadMedia()
-  else if (t === 'files') setSide(true)
+  else if (t === 'files') { if (!EMBED || (!F.cur && !quiet)) setSide(true) }
   else $('#input').focus()
 }
-$('#h-task').addEventListener('click', () => setSide(true))
+for (const x of ['#h-task', '#where']) $(x).addEventListener('click', () => setSide(true))
+$('.tabs .to-chat').innerHTML = ICON.left + 'Chat'
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab) })
 
 // ───────── Changes ─────────
+let diffAt = new URLSearchParams(location.search).get('diff') || ''          // the file to show first
 async function loadChanges(quiet) {
   if (tab !== 'changes' || changesLoading) return
   changesLoading = true
   if (!changesData && !quiet) $('#changes').innerHTML = '<div class="note">Reading changes…</div>'
   const r = await call('changes', ID)
   changesLoading = false
-  if (r) { changesData = r; renderChanges() }
-}
-function diffHtml(chunk) {
-  const lines = chunk.split('\n'), at = lines.findIndex(l => l.startsWith('@@'))
-  if (at < 0) return `<div class="h">${esc(lines.find(l => /^(Binary|new file|deleted file|rename)/.test(l)) || 'No text changes')}</div>`
-  return lines.slice(at).map(l => `<div class="${l[0] === '+' ? 'p' : l[0] === '-' ? 'm' : l.startsWith('@@') ? 'h' : ''}">${esc(l) || ' '}</div>`).join('')
+  if (r) { changesData = r; if (!$('.dform')) renderChanges(); loadPr() }      // a note being written is left alone
 }
 function renderChanges() {
   const c = changesData, box = $('#changes')
@@ -243,9 +418,13 @@ function renderChanges() {
     ${c.isolated ? `<button class="btn sm" data-c="merge" ${c.ahead > 0 && !n && !running ? '' : 'disabled'} title="${n ? 'Commit first' : c.ahead ? '' : 'No new commits on the branch'}">${ICON.merge}Merge into ${esc(c.mainBranch)}</button>` : ''}
     ${c.origin ? `<button class="btn sm" data-c="pr" ${n ? 'disabled title="Commit first"' : ''}>${ICON.pr}Open PR</button>` : ''}
     ${n ? `<button class="btn sm danger" data-c="discard">Discard</button>` : ''}</div>
-  ${n ? `<div class="commit"><input type="text" id="c-msg" placeholder="Commit message" spellcheck="false" value="${esc(msg)}"><button class="btn primary" data-c="commit" ${running ? 'disabled title="Wait for this round to finish"' : ''}>Commit ${n} file${n === 1 ? '' : 's'}</button></div>` : ''}
-  ${n ? c.files.map(f => `<details class="file" data-f="${esc(f.file)}" ${(had ? open.has(f.file) : n <= 6) ? 'open' : ''}><summary><span class="grow ell">${esc(f.file)}</span>${f.binary ? '<span class="faint">binary</span>' : `<span class="add">+${f.add}</span><span class="del">−${f.del}</span>`}</summary><div class="diff">${diffHtml(chunks[f.file] || chunks[f.file.replace(/^.* => /, '')] || '')}</div></details>`).join('')
+  <div id="prbar" hidden></div>
+  ${NOTES.length ? `<div class="nbar">${NOTES.length} note${NOTES.length === 1 ? '' : 's'} on this diff<span class="grow"></span><button class="btn sm primary" data-n="send">Send to ${esc(A.name)}</button></div>` : ''}
+  ${n ? `<div class="commit"><textarea id="c-msg" rows="1" placeholder="Commit message" spellcheck="false">${esc(msg)}</textarea><button class="btn icon" data-c="write" title="Write the message from the changes">${ICON.spark}</button><button class="btn primary" data-c="commit" ${running ? 'disabled title="Wait for this round to finish"' : ''}>Commit ${n} file${n === 1 ? '' : 's'}</button></div>` : ''}
+  ${n ? c.files.map(f => `<details class="file" data-f="${esc(f.file)}" ${(had ? open.has(f.file) : n <= 6) ? 'open' : ''}><summary>${ICON.caretR}<span class="grow ell">${esc(f.file)}</span>${f.binary ? '<span class="faint">binary</span>' : `<span class="add">+${f.add}</span><span class="del">−${f.del}</span>`}</summary><div class="diff">${diffHtml(chunks[f.file] || chunks[f.file.replace(/^.* => /, '')] || '')}</div></details>`).join('')
     : `<div class="note">No changes${c.isolated && c.ahead ? `<br>${c.ahead} commit${c.ahead === 1 ? '' : 's'} not merged into ${esc(c.mainBranch)} yet` : ''}</div>`}`
+  renderPr(); growMsg()
+  if (diffAt) { const d = [...box.querySelectorAll('details.file')].find(x => x.dataset.f === diffAt); diffAt = ''; if (d) { d.open = true; d.scrollIntoView({ block: 'start' }) } }
 }
 $('#changes').addEventListener('click', async e => {
   const b = e.target.closest('[data-c]')
@@ -256,9 +435,11 @@ $('#changes').addEventListener('click', async e => {
   if (k === 'commit') { const m = $('#c-msg').value.trim(); if (!m) return $('#c-msg').focus(); b.disabled = true; const ok = await call('commit', ID, m); if (ok) { $('#c-msg').value = ''; toast('Committed') } return again(true) }
   if (k === 'discard') { if (confirm('Discard all uncommitted changes? This cannot be undone.')) again(await call('discard', ID)); return }
   if (k === 'merge') { b.disabled = true; const ok = await call('mergeBack', ID); if (ok) toast(`Merged into ${changesData.mainBranch}`); return again(true) }
-  if (k === 'pr') { b.disabled = true; b.textContent = 'Pushing…'; const r = await call('openPr', ID); if (r) toast(r.url ? `Pushed ${r.branch}, opening the PR` : `Pushed ${r.branch}`); return again(true) }
+  if (k === 'pr') return again(await newPr())
+  if (k === 'write') return writeCommit(b)
 })
-$('#changes').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'c-msg' && !e.isComposing) $('[data-c="commit"]').click() })
+$('#changes').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'c-msg' && !e.isComposing && !e.shiftKey) { e.preventDefault(); $('[data-c="commit"]').click() } })
+$('#changes').addEventListener('input', e => { if (e.target.id === 'c-msg') growMsg() })
 
 // ───────── Files ─────────
 // input: a name being typed in the tree ({kind: file | folder | rename, dir, from}); mode: tree | search
@@ -396,13 +577,13 @@ async function openFiles() {
 // The folder tree sits to the left of every tab
 function setSide(on) {
   $('#tree').hidden = !on
-  try { localStorage.setItem('hive-side', on ? '1' : '0') } catch {}
+  if (!EMBED) try { localStorage.setItem('hive-side', on ? '1' : '0') } catch {}
   if (on) openFiles()
 }
 // Jump to a file or folder: open its parents, select it, scroll it into view
 async function showPath(rel, dir, line) {
   if (dir) setSide(true)
-  else setTab('files')
+  else setTab('files', EMBED)
   if (!F.kids.has('')) await loadDir('')
   const chain = []
   for (let p = dir ? rel : parentOf(rel); p; p = parentOf(p)) chain.unshift(p)
@@ -484,9 +665,9 @@ function popMenu(x, y, items) {
   closeMenu()
   const m = document.createElement('div')
   m.id = 'ctx'
-  m.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}"${it.danger ? ' class="danger"' : ''}>${esc(it.label)}${it.key ? `<span>${esc(it.key)}</span>` : ''}</button>` : '<hr>')).join('')
+  m.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}"${it.danger ? ' class="danger"' : ''}>${it.icon || ''}${esc(it.label)}${it.key ? `<span>${esc(it.key)}</span>` : ''}</button>` : '<hr>')).join('')
   document.body.appendChild(m)
-  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + 'px'
+  m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + 'px'
   m.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; closeMenu(); items[+b.dataset.i].run() })
 }
 function closeMenu() { const m = $('#ctx'); if (m) m.remove() }
@@ -599,8 +780,8 @@ function renderApprovals() {
   const box = $('#approvals')
   if (box._k === key) return
   box._k = key
-  box.innerHTML = list.map(r => `<div class="approval"><div class="ttl">${esc(A.name)} wants to use ${esc(r.tool)}${r.desc ? ` <span>· ${esc(r.desc)}</span>` : ''}</div><pre>${esc(r.input)}</pre>
-    <div class="acts"><button class="btn primary" data-ap="${r.id}" data-ok="1">Allow</button><button class="btn" data-ap="${r.id}" data-ok="1" data-always="1">Always allow ${esc(r.tool)}</button><button class="btn danger" data-ap="${r.id}">Deny</button></div></div>`).join('')
+  box.innerHTML = list.map(r => `<div class="approval"><div class="ttl">${ICON.shield}<div>${esc(A.name)} wants to use ${esc(r.tool)}${r.desc ? ` <span>· ${esc(r.desc)}</span>` : ''}</div></div><pre>${esc(r.input)}</pre>
+    <div class="acts"><button class="btn primary" data-ap="${r.id}" data-ok="1">Allow</button>${r.once ? '' : `<button class="btn" data-ap="${r.id}" data-ok="1" data-always="1">Always allow ${esc(r.tool)}</button>`}<button class="btn danger" data-ap="${r.id}">Deny</button></div></div>`).join('')
   const first = box.querySelector('.btn.primary')
   if (first) first.focus()
 }
@@ -608,8 +789,8 @@ $('#approvals').addEventListener('click', e => { const b = e.target.closest('[da
 
 // ───────── Composer ─────────
 const input = $('#input')
-const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(240, input.scrollHeight) + 'px' }
-function renderAtts() { $('#atts').innerHTML = atts.map((a, i) => `<span class="att" title="${esc(a.path)}"><span class="ell">${esc(a.name)}</span><button data-rm="${i}" title="Remove">×</button></span>`).join(''); updSend() }
+const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(260, input.scrollHeight) + 'px' }
+function renderAtts() { keepDraft(); $('#atts').innerHTML = atts.map((a, i) => `<span class="att" title="${esc(a.path)}">${IMG_EXT.test(a.path) ? `<img src="${esc(fileUrl(a.path))}" alt="">` : `<span class="doc">${esc(a.name)}</span>`}<button data-rm="${i}" title="Remove">${ICON.x}</button></span>`).join(''); updSend() }
 $('#atts').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { atts.splice(+b.dataset.rm, 1); renderAtts() } })
 const b64 = buf => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s) }
 async function addFiles(files) {
@@ -625,30 +806,36 @@ async function pickFiles() {
   for (const p of Array.isArray(paths) ? paths : []) { const r = await call('attachPath', ID, p); if (r) atts.push(r) }
   renderAtts(); input.focus()
 }
-input.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length) { e.preventDefault(); addFiles(fs) } })
+input.addEventListener('paste', e => {
+  const d = e.clipboardData, fs = [...(d ? d.files : [])], text = d ? d.getData('text/plain') : ''
+  if (fs.length) { e.preventDefault(); return addFiles(fs) }
+  if (text.length > 6000 || text.split('\n').length > 100) { e.preventDefault(); addFiles([new File([text], 'pasted.txt', { type: 'text/plain' })]); toast('Long text: attached as a file') }      // a wall of text would push the message out of sight
+})
 const comp = $('#composer')
 window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); comp.classList.add('drop') } })
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) comp.classList.remove('drop') })
 window.addEventListener('drop', e => { e.preventDefault(); comp.classList.remove('drop'); const fs = [...(e.dataTransfer ? e.dataTransfer.files : [])]; if (fs.length) addFiles(fs) })
+$('#attach').innerHTML = ICON.plus
 $('#attach').addEventListener('click', pickFiles)
+comp.addEventListener('mousedown', e => { if (e.target === comp || e.target.matches('.cbtns, .cbtns > .grow')) { e.preventDefault(); input.focus() } })
 
 function updSend() {
   const empty = !input.value.trim() && !atts.length, busy = A.status === 'running' || A.status === 'paused'
   const s = $('#send'), stop = empty && busy
   s.className = stop ? 'stop' : ''
-  s.title = stop ? 'Stop' : 'Send'
+  s.title = stop ? 'Stop' : busy ? 'Queue it for after this round (⌘↩ sends it now)' : 'Send'
   s.disabled = empty && !busy || A.status === 'setup'
   const html = stop ? ICON.stop : ICON.send
   if (s._h !== html) { s._h = html; s.innerHTML = html }
 }
-async function send() {
+async function send(now) {
   const text = input.value.trim()
   if (!text && !atts.length) return
   if (A.status === 'setup') return toast('Still setting up the repo')
   if (text.startsWith('/') && !text.includes('\n') && runSlash(text)) return
-  const full = (text || 'Take a look at these attachments.') + (atts.length ? `\n\nAttachments (read these paths directly):\n${atts.map(a => '- ' + a.path).join('\n')}` : '')
-  input.value = ''; atts = []; renderAtts(); grow(); hideSlash(); men = null; histAt = -1
-  await act('run', full, { relay: !!(A.chatRelay && isLead()) })
+  const full = (text || 'Take a look at these attachments.') + (atts.length ? ATT_MARK + atts.map(a => '- ' + a.path).join('\n') : '')
+  input.value = ''; atts = []; renderAtts(); grow(); hideSlash(); men = null; histAt = -1; keepDraft()
+  await act('run', full, { relay: !!(A.chatRelay && isLead()), now: !!now })
 }
 $('#send').addEventListener('click', () => { if ($('#send').classList.contains('stop')) act('stop'); else send() })
 
@@ -682,28 +869,34 @@ function runSlash(text) {
   return true
 }
 const hideSlash = () => { $('#slash').hidden = true }
-// @ completes a file or folder from the bee's folder
+// @ on its own lists the bees; a few letters also find chats and files. A bee that is alone sees its files right away
 let men = null, menSeq = 0
 async function updMention() {
   const pos = input.selectionStart, mm = input.value.slice(0, pos).match(/(?:^|\s)@([^\s@]*)$/), seq = ++menSeq
   if (!mm) { if (men) { men = null; hideSlash() } return }
-  const items = await hive.call('findFiles', ID, mm[1])
+  const people = peopleFor(mm[1]), found = mm[1] || !people.length ? await hive.call('findFiles', ID, mm[1]) : []
   if (seq !== menSeq) return
-  if (!Array.isArray(items) || !items.length) { men = null; return hideSlash() }
+  const items = [...people, ...(Array.isArray(found) ? found : []).map(fileItem)]
+  if (!items.length) { men = null; return hideSlash() }
   men = { start: pos - mm[1].length - 1, end: pos, items, sel: 0 }
   renderMention()
 }
+// A file by its name, with the folder it is in beside it
+function fileItem(p) {
+  const dir = p.endsWith('/'), parts = p.replace(/\/$/, '').split('/'), name = parts.pop()
+  return { kind: 'Files', icon: dir ? ICON.folder : ICON.doc, label: name, sub: parts.join('/'), text: '@' + p, more: dir }
+}
 function renderMention() {
   const m = $('#slash')
-  m.style.left = comp.offsetLeft + 'px'
-  m.innerHTML = men.items.map((p, i) => `<button class="mi f${i === men.sel ? ' on' : ''}" data-f="${i}"><code>${esc(p)}</code></button>`).join('')
+  m.innerHTML = men.items.map((x, i) => `${x.kind !== (men.items[i - 1] || {}).kind ? `<div class="at-h">${x.kind}</div>` : ''}<button class="mi f${i === men.sel ? ' on' : ''}" data-f="${i}"><i class="at-i">${x.icon}</i><b class="ell">${esc(x.label)}</b>${x.sub ? `<span class="ell">${esc(x.sub)}</span>` : ''}</button>`).join('')
   m.hidden = false
+  if (men.sel) m.querySelector('.on').scrollIntoView({ block: 'nearest' }); else m.scrollTop = 0
 }
 function pickMention(i) {
-  const p = men.items[i], v = input.value, head = v.slice(0, men.start) + '@' + p + (p.endsWith('/') ? '' : ' ')
+  const x = men.items[i], v = input.value, head = v.slice(0, men.start) + x.text + (x.more ? '' : ' ')
   input.value = head + v.slice(men.end); input.selectionStart = input.selectionEnd = head.length
-  men = null; hideSlash(); grow(); updSend(); input.focus()
-  if (p.endsWith('/')) updMention()          // keep going into the folder
+  men = null; hideSlash(); grow(); updSend(); keepDraft(); input.focus()
+  if (x.more) updMention()          // keep going into the folder
 }
 // ↑ / ↓ on an empty box walk back through what you sent
 const sent = []
@@ -720,21 +913,20 @@ function updSlash() {
   const v = input.value
   if (!/^\/\S*$/.test(v)) { if (!men) hideSlash(); return }
   men = null
-  slashList = SLASH.filter(x => x[0].startsWith(v))
+  slashList = [...SLASH.filter(x => x[0].startsWith(v)), ...skillSlash(v.slice(1))]
   if (!slashList.length) return hideSlash()
   slashSel = Math.min(slashSel, slashList.length - 1)
   const m = $('#slash')
-  m.style.left = comp.offsetLeft + 'px'
-  m.innerHTML = slashList.map((x, i) => `<button class="mi${i === slashSel ? ' on' : ''}" data-s="${i}"><code>${x[0]}</code><span>${x[1]}</span></button>`).join('')
-  m.hidden = false
+  m.innerHTML = slashList.map((x, i) => `<button class="mi${i === slashSel ? ' on' : ''}" data-s="${i}"><code>${esc(x[0])}</code><span class="ell">${esc(x[1])}</span></button>`).join('')
+  m.hidden = false; m.querySelector('.on')?.scrollIntoView({ block: 'nearest' })
 }
 $('#slash').addEventListener('click', e => {
   const f = e.target.closest('[data-f]')
   if (f && men) return pickMention(+f.dataset.f)
-  const b = e.target.closest('[data-s]'); if (b) { runSlash(slashList[+b.dataset.s][0]); input.focus() }
+  const b = e.target.closest('[data-s]'); if (b) { pickSlash(+b.dataset.s); input.focus() }
 })
 
-input.addEventListener('input', () => { grow(); slashSel = 0; histAt = -1; updSlash(); updMention(); updSend() })
+input.addEventListener('input', () => { keepDraft(); grow(); slashSel = 0; histAt = -1; updSlash(); updMention(); updSend() })
 input.addEventListener('keydown', e => {
   if (e.isComposing) return
   if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); return cyclePerm() }
@@ -747,11 +939,11 @@ input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'Tab') { e.preventDefault(); slashSel = (slashSel + 1) % slashList.length; return updSlash() }
     if (e.key === 'ArrowUp') { e.preventDefault(); slashSel = (slashSel + slashList.length - 1) % slashList.length; return updSlash() }
     if (e.key === 'Escape') return hideSlash()
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return void runSlash(slashList[slashSel][0]) }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return pickSlash(slashSel) }
   }
   if (e.key === 'ArrowUp' && (!input.value || histAt >= 0) && history(1)) return e.preventDefault()
   if (e.key === 'ArrowDown' && histAt >= 0 && history(-1)) return e.preventDefault()
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.metaKey) }
 })
 
 // Model pill
@@ -764,18 +956,17 @@ function toggleModelMenu(open = $('#model-menu').hidden) {
   m.hidden = !open
   if (!open) return
   m.classList.toggle('wide', many)
-  m.style.left = Math.max(0, comp.offsetLeft + $('#model-pill').offsetLeft - 8) + 'px'
+  m.style.left = 'auto'; m.style.right = Math.max(8, $('#foot').clientWidth - comp.offsetLeft - $('#model-pill').offsetLeft - $('#model-pill').offsetWidth - 8) + 'px'
   m.innerHTML = many ? `<input type="search" id="model-q" placeholder="Search, or type a model name" spellcheck="false"><div id="model-list"></div>`
     : `<div id="model-list"></div><input type="text" id="model-custom" placeholder="Custom model, Enter to confirm" spellcheck="false" value="${esc(e.models.includes(A.model) ? '' : A.model || '')}">`
   fillModels('')
-  // a narrow window: pull the menu back inside it
-  const over = m.getBoundingClientRect().right - (innerWidth - 8)
-  if (over > 0) m.style.left = (parseFloat(m.style.left) - over) + 'px'
+  const under = m.getBoundingClientRect().left
+  if (under < 8) m.style.right = parseFloat(m.style.right) + under - 8 + 'px'          // a narrow window: pull the menu back inside it
   if (many) { $('#model-q').focus(); $('#model-list .mvar.on, #model-list .ck')?.scrollIntoView({ block: 'nearest' }) }
 }
 function fillModels(text) {
   const e = eng(), cur = A.model || '', el = $('#model-list')
-  if (e.models.length <= MANY) return void (el.innerHTML = [['', 'Default model'], ...e.models.map(x => [x, modelName(e, x)])].map(([v, l]) => `<button class="mi" data-m="${esc(v)}" title="${esc(v)}">${esc(l)}${cur === v ? '<span class="ck">✓</span>' : ''}</button>`).join(''))
+  if (e.models.length <= MANY) return void (el.innerHTML = [['', 'Default model'], ...e.models.map(x => [x, modelName(e, x)])].map(([v, l]) => `<button class="mi" data-m="${esc(v)}" title="${esc(v)}">${esc(l)}${cur === v ? `<span class="ck">${ICON.check}</span>` : ''}</button>`).join(''))
   const q = text.trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = e.models.filter(x => { const t = (x + ' ' + modelName(e, x)).toLowerCase(); return words.every(w => t.includes(w)) })
   // "Gemini 4 Neon (High)" and its siblings become one row, "Gemini 4 Neon", with Low / Medium / High to pick from
@@ -787,7 +978,7 @@ function fillModels(text) {
     rows.set(base, [...(rows.get(base) || []), { id: x, v: mm ? mm[2] : '' }])
   }
   const rank = v => { const k = LEVELS.indexOf(v.toLowerCase()); return k < 0 ? 99 : k }
-  const one = (v, l, t) => `<button class="mi" data-m="${esc(v)}" title="${esc(t || v)}">${esc(l)}${cur === v ? '<span class="ck">✓</span>' : ''}</button>`
+  const one = (v, l, t) => `<button class="mi" data-m="${esc(v)}" title="${esc(t || v)}">${esc(l)}${cur === v ? `<span class="ck">${ICON.check}</span>` : ''}</button>`
   const row = ([base, xs]) => xs.length === 1 ? one(xs[0].id, base + (xs[0].v ? ` (${xs[0].v})` : ''))
     : `<div class="mrow${xs.some(x => x.id === cur) ? ' on' : ''}"><span class="ell">${esc(base)}</span><div class="mvars">${xs.sort((a, b) => rank(a.v) - rank(b.v)).map(x => `<button class="mvar${cur === x.id ? ' on' : ''}" data-m="${esc(x.id)}" title="${esc(x.id)}">${esc(x.v || 'Standard')}</button>`).join('')}</div></div>`
   el.innerHTML = (q ? '' : one('', 'Default model', "The CLI's own default") + (cur && !e.models.includes(cur) ? one(cur, cur) : ''))
@@ -812,6 +1003,7 @@ document.addEventListener('click', () => { toggleModelMenu(false); togglePermMen
 $('#relay-toggle').addEventListener('click', () => act('chatRelay', '', { on: !A.chatRelay }))
 
 const PERM = { plan: 'Plan', ask: 'Ask', safe: 'Auto-edit', full: 'Allow all' }
+const PERM_ICON = { plan: 'list', ask: 'ask', safe: 'edit', full: 'shield' }
 const PERM_HINT = { plan: 'Reads and proposes a plan, changes nothing', ask: 'Waits for your OK on every action', safe: 'Edits files without asking', full: 'Never asks' }
 const permNow = () => (A.engine !== 'claude' && (A.permission === 'ask' || A.permission === 'plan') ? 'safe' : A.permission)
 const permChoices = () => (A.engine === 'claude' ? ['plan', 'ask', 'safe', 'full'] : ['safe', 'full'])
@@ -819,8 +1011,8 @@ function togglePermMenu(open = $('#perm-menu').hidden) {
   const m = $('#perm-menu')
   m.hidden = !open
   if (!open) return
-  m.style.left = 'auto'; m.style.right = (comp.parentElement.clientWidth - comp.offsetLeft - comp.offsetWidth) + 'px'
-  m.innerHTML = permChoices().map(k => `<button class="mi" data-pm="${k}"><b>${PERM[k]}</b><span>${PERM_HINT[k]}</span>${permNow() === k ? '<span class="ck">✓</span>' : ''}</button>`).join('')
+  m.style.left = comp.offsetLeft + 'px'
+  m.innerHTML = permChoices().map(k => `<button class="mi" data-pm="${k}">${ICON[PERM_ICON[k]]}<div><b>${PERM[k]}</b><span>${PERM_HINT[k]}</span></div>${permNow() === k ? `<span class="ck">${ICON.check}</span>` : ''}</button>`).join('')
 }
 $('#perm').addEventListener('click', e => { e.stopPropagation(); togglePermMenu() })
 $('#perm-menu').addEventListener('click', e => { const b = e.target.closest('[data-pm]'); if (b) call('setPermission', ID, b.dataset.pm) })
@@ -832,15 +1024,18 @@ function cyclePerm() {
 }
 function renderFoot() {
   const e = eng(), lead = isLead(), next = Team.downOf(S.agents, A.id).map(x => x.name).join(', ')
-  const pillText = `${e.label}${e.template === null ? ' · ' + (A.model ? modelName(e, A.model) : 'default') + ' ▾' : ''}`
-  $('#model-pill').textContent = pillText
+  const pillText = `<span class="ell">${esc(e.label)}${e.template === null ? ` <span class="m">${esc(A.model ? modelName(e, A.model) : 'default')}</span></span>${ICON.caret}` : '</span>'}`
+  if ($('#model-pill')._h !== pillText) { $('#model-pill')._h = pillText; $('#model-pill').innerHTML = pillText }
   $('#model-pill').disabled = e.template !== null
+  $('#model-pill').title = e.template === null ? 'Model' : ''
   const cx = A.context, cb = $('#cmeter'), pct = cx && cx.used && cx.window ? Math.min(100, Math.round(cx.used / cx.window * 100)) : null
   cb.hidden = !(cx && cx.used && A.sessionId)
-  cb.textContent = pct != null ? `Context ${pct}%` : cx ? `Context ${fmtTok(cx.used)}` : ''
+  if (cb._p !== pct) { cb._p = pct; cb.innerHTML = `<svg viewBox="0 0 16 16"><circle class="a" cx="8" cy="8" r="6.2"/><circle class="b" cx="8" cy="8" r="6.2" pathLength="100" stroke-dasharray="${pct || 0} 100"/></svg>` }
   cb.className = 'tool' + (pct >= 80 ? ' warn' : '')
-  cb.title = cx ? `${fmtTok(cx.used || 0)}${cx.window ? ' of ' + fmtTok(cx.window) : ''} in this session. Claude Code compacts on its own when it fills up; click to compact now.` : ''
-  $('#perm').textContent = (PERM[permNow()] || '') + ' ▾'; $('#perm').className = 'tool' + (permNow() === 'plan' ? ' plan' : ''); $('#perm').title = (PERM_HINT[permNow()] || '') + (A.engine === 'claude' ? ' (Shift-Tab to switch)' : '')
+  cb.title = cx ? `${pct != null ? `Context ${pct}% full: ` : ''}${fmtTok(cx.used || 0)}${cx.window ? ' of ' + fmtTok(cx.window) : ''} in this session. Claude Code compacts on its own when it fills up; click to compact now.` : ''
+  const pm = permNow(), ph = ICON[PERM_ICON[pm]] + (pm === 'plan' ? 'Plan' : '')
+  if ($('#perm')._h !== ph) { $('#perm')._h = ph; $('#perm').innerHTML = ph }
+  $('#perm').className = 'tool ' + pm; $('#perm').title = `${PERM[pm] || ''}: ${PERM_HINT[pm] || ''}${A.engine === 'claude' ? ' (Shift-Tab to switch)' : ''}`
   const rt = $('#relay-toggle')
   rt.hidden = !lead
   rt.className = 'tool' + (A.chatRelay ? ' on' : '')
@@ -848,20 +1043,19 @@ function renderFoot() {
   rt.title = A.chatRelay ? 'Click to turn off: only this bee handles the message' : 'Click to turn on: hands off downstream when done, running the whole relay'
   // Hint line (by priority)
   const mate = S.agents.find(m => m.id !== A.id && m.workspace === A.workspace && ['running', 'paused'].includes(m.status) && !Team.layerOf(S.agents, A.id).includes(m))
-  const q = A.queue ? A.queue.length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
+  const q = A.queue ? A.queue.filter(x => !x.mine).length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
   $('#hint').textContent = mate && A.status !== 'running' ? `${mate.name} is using this folder; your message will queue${q ? ` (${q})` : ''}`
-    : A.status === 'running' ? 'Sending a message interrupts the current round'
+    : A.status === 'running' ? (input.value.trim() ? '↩ queues it · ⌘↩ sends it now' : 'What you send now waits for this round')
     : A.status === 'paused' ? 'Paused'
     : A.status === 'setup' ? 'Setting up the repo…'
     : lead ? (A.chatRelay ? `Hands off to ${next} when done` : 'Chat only, no handoff')
     : ups ? `Only ${A.name} handles this; nothing is passed on. Ask ${leadBee ? leadBee.name : 'the lead'} to run the whole chain`
     : q ? `${q} queued` : ''
-  updSend(); updTimer()
+  updSend()
 }
-function updTimer() { $('#timer').textContent = A && A.status === 'running' && A.runStart ? fmtDur(Date.now() - A.runStart) : '' }
-setInterval(updTimer, 1000)
+setInterval(() => { if (A && A.status === 'running' && !document.hidden) updWorking() }, 1000)
 
-function renderAll() { renderHead(); renderApprovals(); renderFoot(); updWorking() }
+function renderAll() { renderHead(); renderApprovals(); renderCards(); renderFoot(); updWorking() }
 
 // Images, long messages, long output
 document.addEventListener('click', e => {
@@ -869,19 +1063,16 @@ document.addEventListener('click', e => {
   if (img) { if (e.metaKey) return void call('revealPath', ID, img.dataset.img); setTab('files'); return void openFile(img.dataset.img).then(renderTree) }
   const fp = e.target.closest('[data-fp]')
   if (fp) {
-    if (fp.tagName === 'A') e.preventDefault()
     const l = fp._loc
+    if (fp.tagName === 'A' || (l && fp.closest('summary'))) e.preventDefault()
     if (!l || !getSelection().isCollapsed) return
     if (e.metaKey || (l.rel == null && l.dir)) return void call('revealPath', ID, fp.dataset.fp)
     if (l.rel == null) { setTab('files'); return void openFile(l.abs, l.line).then(renderTree) }      // outside the folder: read it, nothing to select in the tree
     return void showPath(l.rel, l.dir, l.line)
   }
-  const u = e.target.closest('.u-box.clip')
-  if (u) return u.classList.remove('clip')
-  const o = e.target.closest('.out.long:not(.open)')
-  if (o) o.classList.add('open')
 })
 document.addEventListener('keydown', e => {
+  if (EMBED && e.metaKey && !e.shiftKey && /^[kjnti1-9]$/.test(e.key)) { e.preventDefault(); return parent.postMessage({ hive: 'key', key: e.key }, '*') }      // the main window's own shortcuts
   if (e.metaKey && e.key === '1') { e.preventDefault(); setTab('chat') }
   if (e.metaKey && e.key === '2') { e.preventDefault(); setTab('changes') }
   if (e.metaKey && e.key === '3') { e.preventDefault(); setTab('files') }
@@ -903,14 +1094,20 @@ async function openFromOutside(p) {
   const l = await hive.call('locate', ID, [p]), hit = Array.isArray(l) && l[0]
   if (!hit) return toast('That file is no longer there', 'err')
   if (hit.rel != null) return showPath(hit.rel, hit.dir, 0)
-  setTab('files'); await openFile(hit.abs); renderTree()
+  setTab('files', EMBED); await openFile(hit.abs); renderTree()
 }
 
 // Arriving from a search: show the latest place in the conversation that mentions the text, selected
-function findInChat(q) {
+async function findInChat(q) {
   setTab('chat')
+  const low = q.toLowerCase()
+  while (older && !tl.textContent.toLowerCase().includes(low)) { const was = older; await loadOlder(); if (older === was) break }
   input.blur(); getSelection().removeAllRanges()
-  if (!window.find(q, false, true, true)) return toast('Not in the part of the conversation shown here')
+  const shut = [...tl.querySelectorAll('details:not([open])')], runs = [...tl.querySelectorAll('.runs:not(.open)')]          // the search does not look into folded steps
+  shut.forEach(d => { d.open = true }); runs.forEach(d => d.classList.add('open'))
+  const hit = window.find(q, false, true, true), here = d => hit && d.contains(getSelection().anchorNode)
+  shut.forEach(d => { if (!here(d)) d.open = false }); runs.forEach(d => { if (!here(d)) d.classList.remove('open') })
+  if (!hit) return toast('Not in the part of the conversation shown here')
   const n = getSelection().anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement)
   if (el && !tl.contains(el)) { getSelection().removeAllRanges(); return }
   if (el) el.scrollIntoView({ block: 'center' })
@@ -1102,39 +1299,55 @@ async function restoreTerms() {
 
 // ───────── Boot ─────────
 async function boot() {
+  if (typeof hive === 'undefined') { if (!sessionStorage.getItem('again')) { sessionStorage.setItem('again', '1'); location.reload() } return }      // the frame was reached into while it loaded: load it once more
+  sessionStorage.removeItem('again')
   S = await hive.call('init')
   addSkins(S.skins); setSkin(S.settings.skin)
-  A = S.agents.find(a => a.id === ID)
-  if (!A) { document.body.innerHTML = '<div class="note" style="padding:80px;text-align:center">This bee is gone</div>'; return }
+  takeBees(S, S)
+  A = find1(ID)
+  if (!A) { document.body.innerHTML = '<div class="note" style="padding:80px;text-align:center">This chat is gone</div>'; return }
   const TABS = ['chat', 'changes', 'files', 'media'], tab0 = new URLSearchParams(location.search).get('tab')
   if (tab0 !== 'chat' && TABS.includes(tab0)) setTab(tab0)
   const log = await hive.call('log', ID)
-  if (Array.isArray(log) && log.length) log.forEach(e => addEntry(e, false))
-  else tl.innerHTML = `<div id="empty">${beeFace(A, 56, 'happy', 'idle')}<b class="round">${esc(A.name)}</b> is ready</div>`
+  if (log && log.entries && log.entries.length) addPage(log)
+  else emptyChat()
+  takeDraft()
   renderAll(); renderView(); toBottom(); input.focus()
   const file0 = new URLSearchParams(location.search).get('file')
+  if (diffAt && tab === 'changes' && changesData) renderChanges()
   if (file0) setTimeout(() => openFromOutside(file0), 250)
   const find0 = new URLSearchParams(location.search).get('find')
   if (find0) setTimeout(() => findInChat(find0), 250)
   let side = '1'
   try { side = localStorage.getItem('hive-side') || '1' } catch {}
-  if (side === '1' && innerWidth >= 760) { $('#tree').hidden = false; openFiles() }
-  hive.on('agents', list => {
-    const me = list.find(a => a.id === ID)
+  if (side === '1' && !EMBED && innerWidth >= 760) { $('#tree').hidden = false; openFiles() }
+  hive.on('agents', d => {
+    takeBees(S, d)
+    const me = find1(ID)
     if (!me) return window.close()
     const was = A.status
-    S.agents = list; A = me
+    A = me
     renderAll()
     if (tab === 'changes' && was !== A.status && changesData) renderChanges()
   })
+  for (const k of ['tasks', 'spaces', 'projects']) hive.on(k, v => { S[k] = v; renderAll() })
+  hive.on('log-changed', id => { if (id === ID) reloadLog() })
   hive.on('entry', ({ id, entry }) => { if (id === ID) addEntry(entry, true) })
   hive.on('partial', p => { if (p.id === ID) setLive(p.end ? null : p) })
-  hive.on('toggleTerm', () => toggleTerm())
+  hive.on('toggleTerm', id => { if (!id || id === ID) toggleTerm() })
   hive.on('term', ({ tid, data }) => { const t = T.list.find(x => x.tid === tid); if (t) t.x.write(data) })
   hive.on('termExit', tid => dropTerm(tid))
   restoreTerms()
+  if (EMBED) window.addEventListener('message', e => {
+    const d = e.data || {}
+    if (e.source !== parent || d.hive !== 'show') return
+    if (d.diff) diffAt = d.diff
+    if (d.tab) setTab(TABS.includes(d.tab) ? d.tab : 'chat', !!d.file)
+    if (d.find) findInChat(d.find)
+    if (d.file) openFromOutside(d.file)
+    if (d.text) putText(d.text)
+  })
   hive.on('tab', t => setTab(TABS.includes(t) ? t : 'chat'))
   hive.on('find', q => findInChat(q))
   hive.on('file', p => openFromOutside(p))
 }
-boot()

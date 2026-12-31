@@ -102,6 +102,7 @@ function beeCard(a, agents, o = {}) {
     relay: ups.length ? `after ${ups.join(', ')}` : Team.isLead(agents, a) ? 'lead of a relay team' : undefined,
     scheduled: a.schedule && a.schedule.mode !== 'manual' ? a.schedule.mode : undefined,
     uncommitted_files: a.changes ? a.changes.files : 0,
+    role: a.soul ? String(a.soul).slice(0, 300) : undefined,
     standing_instruction: a.prompt ? String(a.prompt).slice(0, 200) : undefined,
     recent: (a.tail || []).join(' / ').slice(0, 300) || undefined,
     memory: o.memory ? String(o.memory).slice(0, 500) : undefined,
@@ -214,12 +215,12 @@ function findSquad(squads, ref) {
 // "@Release squad ship 1.3.1" or "@Release-squad ship 1.3.1" → {squad, text}. A bare "@Mochi" stays a mention of the bee
 function parseSquad(text, squads) {
   const s = String(text || '')
-  for (const mm of s.matchAll(/(^|\s)@(\S+)(?:(\s+)(\S+))?/g)) {
-    const two = mm[4] ? squads.find(q => sqKey(q.name) === sqKey(mm[2] + mm[4])) : null
-    const one = two ? null : squads.find(q => sqKey(q.name) === sqKey(mm[2]) && sqKey(q.name) !== sqKey(q.lead.name))
-    if (!two && !one) continue
-    const cut = mm.index + mm[1].length, len = two ? mm[0].length - mm[1].length : 1 + mm[2].length
-    return { squad: two || one, text: (s.slice(0, cut) + s.slice(cut + len)).replace(/\s+/g, ' ').trim() }
+  for (const mm of s.matchAll(/(?<=^|\s)@(?=\S)/g)) {
+    const words = [...s.slice(mm.index + 1, mm.index + 200).matchAll(/\S+/g)].slice(0, 6)
+    for (let n = words.length; n; n--) {                    // the longest name first: a bee's name may have spaces in it
+      const k = sqKey(words.slice(0, n).join('')), squad = k && squads.find(q => sqKey(q.name) === k && k !== sqKey(q.lead.name))
+      if (squad) return { squad, text: (s.slice(0, mm.index) + s.slice(mm.index + 1 + words[n - 1].index + words[n - 1][0].length).replace(/^[ \t]+/, '')).trim() }
+    }
   }
   return null
 }
@@ -260,19 +261,24 @@ const squadPrompt = (q, chain, by) => `${by === 'queen' ? 'Queen, the lead of th
 // ───────── @ mentions ─────────
 // "@Mochi @Pip take a look" → { bees: [Mochi, Pip], all: false, text: 'take a look' }; no @ means it goes to Queen
 function parseMentions(text, agents, lead = true) {
-  const bees = [], unknown = []
+  const bees = [], unknown = [], s = String(text || ''), low = x => x.toLowerCase()
+  const names = agents.map(a => a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length)      // the longest first: a name may have spaces in it
   let all = false
-  const rest = String(text || '').replace(/(^|\s)@([^\s@]+)/g, (mm, sp, name) => {
-    if (/^(all|everyone)$/i.test(name)) { all = true; return sp }
-    const hit = agents.filter(a => a.name.toLowerCase() === name.toLowerCase())
-    if (hit.length === 1) { if (!bees.includes(hit[0])) bees.push(hit[0]); return sp }
-    if (/^queen$/i.test(name)) return sp
+  let rest = s.replace(new RegExp(`(?<=^|\\s)@(?:(${names.length ? names.join('|') : '(?!)'})(?![\\p{L}\\p{N}_-]|\\.\\p{L})|([^\\s@]+))[ \\t]*`, 'giu'), (mm, known, other) => {
+    const name = known || other
+    if (/^(all|everyone)$/i.test(name)) { all = true; return '' }
+    const hit = agents.filter(a => low(a.name) === low(name))
+    if (hit.length === 1) { if (!bees.includes(hit[0])) bees.push(hit[0]); return '' }
+    if (/^queen$/i.test(name)) return ''
     unknown.push(name)
     return mm
-  }).replace(/\s+/g, ' ').trim()
+  }).trim()
+  if (/^\s*@/.test(s) && !rest.startsWith('@')) rest = rest.replace(/^[\s,，:：、]+/, '')      // "@Mochi, look"
   // "Wasabi, send me the report": a message that opens with a bee's name is for that bee, with or without the @
-  const led = lead && !bees.length && !all && rest.match(/^([^\s,，:：、@]+)[\s,，:：、]+\S/)
-  if (led) { const hit = agents.filter(a => a.name.toLowerCase() === led[1].toLowerCase()); if (hit.length === 1) bees.push(hit[0]) }
+  if (lead && !bees.length && !all) {
+    const hit = agents.filter(a => low(rest).startsWith(low(a.name)) && /^[\s,，:：、]+\S/.test(rest.slice(a.name.length))), top = Math.max(0, ...hit.map(a => a.name.length)), best = hit.filter(a => a.name.length === top)
+    if (best.length === 1) bees.push(best[0])
+  }
   return { bees: all ? [...agents] : bees, all, unknown, text: rest }
 }
 

@@ -95,7 +95,7 @@ const at = s => new Date(s)
   eq(c({ engine: 'claude', permission: 'safe', model: 'haiku', sessionId: 's1' }).args,
     ['-p', 'hi', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', core.HEADLESS_OFF, '--append-system-prompt', core.BEE_SYS, '--model', 'haiku', '--permission-mode', 'acceptEdits', '--resume', 's1'])
   eq(c({ engine: 'claude', permission: 'ask' }, { mcp: '{"x":1}' }).args,
-    ['-p', 'hi', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', core.HEADLESS_OFF, '--append-system-prompt', core.BEE_SYS, '--permission-mode', 'acceptEdits', '--mcp-config', '{"x":1}', '--permission-prompt-tool', 'mcp__hive__approve'])
+    ['-p', 'hi', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', core.HEADLESS_OFF, '--append-system-prompt', core.BEE_SYS, '--permission-mode', 'acceptEdits', '--permission-prompt-tool', 'mcp__hive__approve', '--mcp-config', '{"x":1}'])
   eq(c({ engine: 'claude', permission: 'ask' }).args.includes('--mcp-config'), false)        // omitted without mcp
   eq(c({ engine: 'claude', permission: 'safe' }, { mcp: '{}' }).args.includes('--mcp-config'), false)
   eq(c({ engine: 'codex' }).args, ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', 'hi'])
@@ -108,6 +108,8 @@ const at = s => new Date(s)
   eq(c({ engine: 'dsh' }), { cmd: 'dsh', args: ['--profile', 'headless', '--json', '--permission-mode', 'danger-full-access', '--approval-policy', 'never', '--', 'hi'] })
   eq(command({ engine: 'dsh', permission: 'safe', model: 'ignored', sessionId: 'session-9' }, '--help').args, ['--profile', 'headless', '--json', '--permission-mode', 'workspace-write', '--approval-policy', 'never', '--session-id', 'session-9', '--', '--help'])
   eq(c({ engine: 'gemini', permission: 'ask', model: 'gemini-2.5-pro', sessionId: 'x' }).args, ['-p', 'hi', '-o', 'stream-json', '-m', 'gemini-2.5-pro', '--approval-mode=auto_edit', '--resume', 'latest'])
+  // a look around only reads, in every CLI that is let to do one
+  eq(core.READS.map(engine => c({ engine, permission: 'plan', kind: 'look' }).args.join(' ')).map(x => /--permission-mode plan|-s read-only|--approval-mode=plan|--mode plan/.test(x) && !/yolo|skip-permissions|bypass|write|edit/.test(x.replace('--disallowedTools', '').split('--append')[0])), [true, true, true, true])
   eq(c({ engine: 'cursor-agent' }).args, ['-p', 'hi', '--output-format', 'stream-json', '--trust', '--force'])
   eq([core.binOf(core.ENGINES['cursor-agent'], '/nowhere'), core.binOf(core.ENGINES.claude, '/nowhere')], ['cursor-agent', 'claude'])
   { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-bin-')); fs.writeFileSync(path.join(d, 'agent'), '#!/bin/sh\n', { mode: 0o755 })       // only the new name is installed
@@ -452,7 +454,7 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq(fs.existsSync(path.join(wt, 'b.txt')), false)
   eq(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'four\n')         // main folder untouched
 
-  // gitSteps / gitPlanText
+  // gitSteps
   const url = 'https://github.com/acme/app.git'
   eq(core.gitSteps(path.join(tmp, 'nope'), url, 'dev'), { kind: 'clone', cmds: [{ cwd: tmp, args: ['clone', '--branch', 'dev', '--', url, path.join(tmp, 'nope')] }] })
   const empty = path.join(tmp, 'empty'); fs.mkdirSync(empty)
@@ -462,11 +464,10 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq(core.gitSteps(repo, 'https://github.com/acme/app', '').kind, 'same')
   const other = core.gitSteps(repo, 'https://github.com/acme/other.git', '')
   eq([other.kind, other.cmds], ['error', []])
-  assert.ok(core.gitPlanText(other).includes(url))
+  assert.ok(other.error.includes(url))
   const plain = path.join(tmp, 'plain'); fs.mkdirSync(plain); fs.writeFileSync(path.join(plain, 'x'), '1')
   eq(core.gitSteps(plain, url, '').cmds.map(c => c.args), [['init'], ['remote', 'add', 'origin', url]])
   eq(core.gitSteps(path.join(plain, 'x'), url, '').kind, 'error')
-  assert.ok(core.gitPlanText({ kind: 'clone' }).includes('clone') && core.gitPlanText({ kind: 'init' }).includes('init'))
 }
 {
   const ok = ['https://github.com/a/b.git', 'git@github.com:a/b.git', 'ssh://git@host/a/b', 'git://host/a', 'file:///tmp/x', '/abs/path', '~/code/x']
@@ -480,13 +481,9 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq(core.prUrl('ssh://git@git.example.com:2222/acme/app.git', 'b'), 'https://git.example.com/acme/app/compare/b?expand=1')
   eq(core.prUrl('/Users/me/repos/app.git', 'x'), null)
   eq(core.repoLabel('git@github.com:acme/app.git'), 'acme/app')
-  // name pool: unused first, a number appended once all are taken
-  for (let i = 0; i < 20; i++) assert.ok(!['Bumble', 'Honey'].includes(core.pickName(['bumble', 'Honey'])))
-  eq(core.pickName(core.NAMES.slice(1), () => 0.99), core.NAMES[0])
-  const extra = core.pickName(core.NAMES)
-  assert.ok(!core.NAMES.includes(extra) && /\d$/.test(extra))
-  eq(new Set(core.NAMES).size, core.NAMES.length)
-  assert.ok(core.NAMES.length >= 40 && core.NAMES.every(n => n.length <= 24))
+  // the folder of a new bee: any language, never one that is there already
+  eq(core.folderFor('PageMaster', () => false), 'pagemaster'); eq(core.folderFor('测试 Master', () => false), '测试-master'); eq(core.folderFor('🐝', () => false), 'bee')
+  eq(core.folderFor('Mochi', n => ['mochi', 'mochi-2'].includes(n)), 'mochi-3'); eq(core.folderFor('Skills', () => false), 'skills-2'); eq(core.folderFor('../etc', () => false), 'etc')
 }
 
 // ───────── garden ─────────
@@ -653,6 +650,9 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   mm = qt.parseMentions('@all report in', A); eq([mm.bees.length, mm.all, mm.text], [4, true, 'report in'])
   mm = qt.parseMentions('email a@b.com and @Nobody', A); eq([mm.bees.length, mm.unknown, mm.text], [0, ['Nobody'], 'email a@b.com and @Nobody'])
   eq(qt.parseMentions('@Queen hello', A).text, 'hello')
+  eq(qt.parseMentions('@Mochi, fix this:\n\n  if (a)\n    b()', A).text, 'fix this:\n\n  if (a)\n    b()')      // code keeps its lines
+  { const L = [{ id: 'l1', name: 'Shop' }, { id: 'l2', name: 'Shop Keeper' }, { id: 'l3', name: '测试Master' }], who = t => { const m = qt.parseMentions(t, L); return [m.bees.map(b => b.id), m.unknown, m.text] }      // a name with a space in it
+    eq([who('ask @shop keeper and @Shop now'), who('@Shop Keepers hi'), who('Shop Keeper, hi'), who('@测试Master，看一下'), who('@Shop.js is red')], [[['l2', 'l1'], [], 'ask and now'], [['l1'], [], 'Keepers hi'], [['l2'], [], 'Shop Keeper, hi'], [['l3'], [], '看一下'], [[], ['Shop.js'], '@Shop.js is red']]) }
   // cards and tools
   const card = qt.beeCard({ ...M, model: 'haiku', tail: ['> fix login', 'Fixed'], prompt: 'maintain web', changes: { files: 3 }, queue: [] }, A, { memory: '- Use pnpm' })
   eq([card.name, card.folder, card.engine, card.busy, card.uncommitted_files, card.recent, card.memory], ['Mochi', 'web', 'claude (haiku)', false, 3, '> fix login / Fixed', '- Use pnpm'])
@@ -680,26 +680,31 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq(qt.splitSticker('[sticker:ok]'), { text: '', sticker: 'ok' })
   eq(qt.splitSticker('Done.\n[sticker:PARTY]\n[sticker:nope]'), { text: 'Done.\n\n[sticker:nope]', sticker: 'party' })
   eq(Object.keys(require('./common.js').STICKER), qt.STICKERS)
-  { // skins: the classic bee is drawn, the others are pictures chosen by the bee's colour, its face and what it is doing
-    const cm = require('./common.js')
+  { // skins: the classic bee is drawn; the others are pictures, a different character for every bee
+    const cm = require('./common.js'), fs = require('fs'), path = require('path'), has = (f, x) => assert.ok(f.includes(`href="${x}"`), f.slice(0, 400))
     cm.setSkin('classic'); assert.ok(cm.stickerSvg('ok', '#abc').includes('#abc') && cm.stickerSvg('nope') === '')
-    eq(Object.keys(cm.SKINS).sort(), ['bee', 'classic', 'maid']); eq(cm.SKIN_COLORS.length, 8)
+    eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'classic', 'maid']); eq(cm.SKIN_COLORS.length, 8)
     eq([cm.skinIdx('#9CC9F0'), cm.skinIdx('#F6C86B'), cm.skinIdx('#9dc8ee')], [1, 5, 1])
+    for (const [id, set] of Object.entries(cm.FACES)) {
+      eq(new Set(set.map(f => f[0])).size, set.length, 'every kind has a name of its own'); assert.ok(set.every(f => cm.SKIN_COLORS[f[1]]))
+      eq(fs.readdirSync(path.join(__dirname, 'skins', id)).sort(), [...set.map((_, i) => i + '.webp'), 'q.webp'].sort(), id + ': one picture for each')
+    }
     cm.setSkin('maid')
-    assert.ok(cm.beeSvg('#9CC9F0', 'sad', 44).includes('skins/maid/1/sad.webp'))
-    assert.ok(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'running').includes('skins/maid/1/a-run.webp'))
-    assert.ok(cm.beeSvg('#9CC9F0', 'happy', 20, false, 'idle').includes('skins/maid/1/happy.webp'), 'a small idle bee is a still')
-    assert.ok(cm.beeSvg('#9CC9F0', 'sleep', 20, false, 'sleeping').includes('skins/maid/1/a-sleep.webp'))
-    assert.ok(cm.beeSvg('#9CC9F0', 'sleep', 44, false, 'paused').includes('skins/maid/1/flat.webp'))
-    assert.ok(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'stopped').includes('/happy.webp'))
-    assert.ok(cm.stickerSvg('ok', '#F2A97E').includes('skins/maid/0/happy.webp') && cm.stickerSvg('ok', '#F2A97E').includes('#3FA66B'))
-    cm.setSkin('nope'); assert.ok(cm.beeSvg('#9CC9F0').includes('skins/bee/1/'))
-    // extra skins the user installed are read from their own folder, and go away again
+    has(cm.beeSvg({ face: '7', color: '#9CC9F0' }), 'skins/maid/7.webp'); has(cm.beeSvg({ face: '7', color: '#9CC9F0' }, 'sad', 44, false, 'error'), 'skins/maid/7.webp')
+    has(cm.beeSvg({ face: '26', color: '#9CC9F0' }), 'skins/maid/0.webp'); has(cm.beeSvg({ face: 'bee/1', color: '#9CC9F0' }), 'skins/bee/1.webp')
+    has(cm.beeSvg('#9CC9F0'), `skins/maid/${cm.FACES.maid.findIndex(f => f[1] === 1)}.webp`); has(cm.beeSvg('#F6C86B', 'happy', 44, true), 'skins/maid/q.webp')
+    assert.ok(cm.stickerSvg('ok', { face: '3', color: '#F2A97E' }).includes('skins/maid/3.webp') && cm.stickerSvg('ok', '#F2A97E').includes('#3FA66B'))
+    // a new bee is a kind nobody is yet, one that goes with its colour while there is one
+    const hive = []; for (let i = 0; i < 26; i++) hive.push({ face: cm.freeFace(hive, cm.SKIN_COLORS[i % 8], 'bee') })
+    eq(new Set(hive.map(b => b.face)).size, 26); eq(hive.slice(0, 8).map(b => cm.FACES.bee[b.face][1]), [0, 1, 2, 3, 4, 5, 6, 7]); assert.ok(cm.FACE.test(cm.freeFace(hive, '#9CC9F0', 'bee')))
+    eq(['3', 'maid/3', 'x/../3', '', 'maid/', '1234'].map(f => cm.FACE.test(f)), [true, true, false, false, false, false])
+    cm.setSkin('nope'); has(cm.beeSvg({ face: '2', color: '#9CC9F0' }), 'skins/bee/2.webp')
+    // extra skins the user installed are one character in eight colours, read from their own folder, and go away again
     cm.addSkins([{ id: 'cat', name: 'Cat', about: 'x', loops: ['run'], dir: 'file:///data/skins/cat' }, { id: 'bee', name: 'not this one' }])
-    eq(Object.keys(cm.SKINS).sort(), ['bee', 'cat', 'classic', 'maid']); cm.setSkin('cat')
-    assert.ok(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'running').includes('file:///data/skins/cat/1/a-run.webp') && cm.beeSvg('#9CC9F0', 'happy', 44, false, 'sleeping').includes('cat/1/happy.webp'))
-    eq([cm.skinFallback('file:///data/skins/cat/3/a-run.webp'), cm.skinFallback('skins/maid/0/sad.webp'), cm.skinFallback('skins/bee/0/sad.webp'), cm.skinFallback('x.png')], ['skins/bee/3/a-run.webp', 'skins/bee/0/sad.webp', '', ''])
-    cm.addSkins([]); eq(Object.keys(cm.SKINS).sort(), ['bee', 'classic', 'maid']); assert.ok(cm.beeSvg('#9CC9F0').includes('skins/bee/1/'), 'a removed skin falls back to the bees')
+    eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'cat', 'classic', 'maid']); cm.setSkin('cat')
+    has(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'running'), 'file:///data/skins/cat/1/happy.webp'); has(cm.beeSvg({ face: '5', color: '#9CC9F0' }, 'sleep', 44, false, 'paused'), 'file:///data/skins/cat/1/flat.webp')
+    eq(['file:///data/skins/cat/3/happy.webp', 'skins/maid/12.webp', 'skins/butler/q.webp', 'skins/bee/0.webp', 'x.png'].map(cm.skinFallback), ['skins/bee/3.webp', 'skins/bee/12.webp', 'skins/bee/q.webp', '', ''])
+    cm.addSkins([]); eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'classic', 'maid']); has(cm.beeSvg({ face: 'cat/2', color: '#FFD27A' }), 'skins/bee/0.webp')          // a removed skin falls back to the bees
     cm.setSkin('classic')
   }
   ;(async () => { // skin packs: only a listed skin with the right checksum and nothing but pictures in it gets installed
@@ -710,10 +715,11 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
     const cat = await st.catalog(async () => res({ skins: [{ id: 'cat', name: 'Cat', sha256: sha, size: 5, preview: 'https://evil/x', zip: 'https://evil/y' }, { id: 'cat', name: 'Twice', sha256: sha }, { id: 'dog', name: 'Dog', sha256: 'nope' }, { id: 'bee', name: 'Bee', sha256: sha }] }))
     eq(cat, [{ id: 'cat', name: 'Cat', about: '', loops: [], sha256: sha, size: 5, preview: st.BASE + 'cat.webp' }])
     eq(await st.catalog(async () => ({ ok: false, status: 404 })), [])
+    if (process.platform !== 'darwin') return          // packing and unpacking use ditto
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skin-test-')), root = path.join(tmp, 'root')
     try {
-      const src = path.join(tmp, 'cat'); fs.cpSync(path.join(__dirname, 'skins', 'maid'), src, { recursive: true })
-      for (let c = 0; c < 8; c++) fs.rmSync(path.join(src, String(c), 'a-error.webp'))
+      const src = path.join(tmp, 'cat'), pic = fs.readFileSync(path.join(__dirname, 'skins', 'maid', '0.webp'))
+      for (let c = 0; c < 8; c++) { fs.mkdirSync(path.join(src, String(c)), { recursive: true }); for (const n of [...st.MOODS, 'a-run', 'a-idle', 'a-sleep']) fs.writeFileSync(path.join(src, String(c), n + '.webp'), pic) }
       fs.writeFileSync(path.join(src, 'skin.json'), JSON.stringify({ id: 'cat', name: 'Cat', about: 'A cat', loops: st.LOOPS }))
       const zip = path.join(tmp, 'cat.zip'); execFileSync('ditto', ['-c', '-k', '--keepParent', src, zip])
       const e = { id: 'cat', name: 'Cat', sha256: await st.sha256(zip) }
@@ -967,4 +973,210 @@ fs.rmSync(tmp, { recursive: true, force: true })
   // day markers in the transcript
   assert.ok(/--- \d{4}-\d\d-\d\d ---\n\[user\] hi\n\[assistant\] yo/.test(garden.transcript([{ agent: { name: 'A', id: 'a', task: 't', engine: 'claude' }, entries: [{ role: 'user', text: 'hi', t: 1795000000000 }, { role: 'assistant', text: 'yo', t: 1795000001000 }] }])))
 }
-console.log('ok')
+{ // a bee's role, project notes, and who a skill is for
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-')), home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
+  const p = { id: garden.projectId('/w/shop'), name: 'Shop' }, a = { id: 'a1', soul: 'You own the checkout.' }, b = { id: 'b2' }
+  assert.ok(garden.PROJECT.test(p.id) && p.id === garden.projectId('/w/shop/') && p.id !== garden.projectId('/w/blog'))
+  for (const n of ['for-all', 'for-a', 'for-shop']) garden.saveSkill(root, n, `---\nname: ${n}\ndescription: d\n---\nx`)
+  garden.linkSkill(root, 'for-a', true, home)
+  garden.setScope(root, 'for-a', { bees: ['a1', 'a1', '../x', 7] }, home); garden.setScope(root, 'for-shop', { projects: [p.id] }, home)
+  eq(garden.isLinked(root, 'for-a', home), false)                               // installed in Claude Code it would reach every session
+  assert.throws(() => garden.linkSkill(root, 'for-a', true, home), /only for some bees/)
+  eq(garden.scopes(root)['for-a'], { bees: ['a1'], projects: [] })
+  const names = (x, pid) => garden.skillsFor(root, x, pid).map(s => s.name)
+  eq([names(a, p.id), names(b, p.id), names(b), names({ id: 'b2', skillsOff: ['for-all'] }, p.id)], [['for-a', 'for-all', 'for-shop'], ['for-all', 'for-shop'], ['for-all'], ['for-shop']])
+  garden.writeMemory(root, p.id, '- Never push to main'); garden.writeMemory(root, 'hive', '- Short answers')
+  assert.ok(fs.existsSync(path.join(root, 'memory', 'projects', p.id + '.md')))
+  const pre = garden.preamble(root, a, { project: p }), bare = garden.preamble(root, a, { project: p, memory: false })
+  assert.ok(['You own the checkout.', 'Notes for the project Shop', 'Never push to main', 'Short answers', 'for-a'].every(x => pre.includes(x)))
+  assert.ok(bare.includes('Never push to main') && !bare.includes('Short answers') && !bare.includes('for-all'))      // memory switched off: only what the user wrote
+  assert.ok(!garden.preamble(root, b).includes('checkout'))
+  eq([garden.standingKey(garden.standing(root, b)), garden.standingKey('x') === garden.standingKey('y')], ['', false])
+  assert.ok(garden.standingUpdate('NEW').includes('NEW') && garden.standingUpdate('').includes('no longer applies'))
+  // the last bee of a list goes: the skill is for nobody, not for everybody
+  garden.dropFromScopes(root, 'a1'); eq([names(a, p.id), names(b)], [['for-all', 'for-shop'], ['for-all']])
+  // Gardener: a new skill may be for one bee; an existing one keeps its scope
+  garden.applySkills(root, { skills: [{ name: 'new-b', description: 'd', body: 'b', for: 'b2' }, { name: 'new-x', description: 'd', body: 'b', for: 'ghost' }, { name: 'for-all', description: 'd', body: 'more', for: 'b2' }] }, [], ['b2'])
+  eq([garden.scopes(root)['new-b'], garden.scopes(root)['new-x'], garden.scopes(root)['for-all']], [{ bees: ['b2'], projects: [] }, undefined, undefined])
+  assert.ok(garden.gardenerPrompt(garden.listSkills(root), 'T', { b2: 'Puff' }).includes('## new-b [only for Puff]'))
+  garden.deleteSkill(root, 'new-b', home); eq(garden.scopes(root)['new-b'], undefined)
+}
+{ // the built-in browser: addresses, what needs an OK, what is never typed, and that its scripts parse
+  const w = require('./browsertools'), ok = (kind, name, o) => !w.risky({ kind, name, ...o })
+  // the same tools as a shell command, for the engines without tools
+  eq(w.cliArgs(['type', '3', 'hi there', 'submit=true']), { tool: 'browser_type', args: { element: 3, text: 'hi there', submit: true } })
+  eq(w.cliArgs(['click', 'x=10', 'y=20']), { tool: 'browser_click', args: { x: 10, y: 20 } })
+  eq(w.cliArgs(['open', 'example.com']), { tool: 'browser_open', args: { url: 'example.com' } })
+  let none = ''; try { w.cliArgs(['nonsense']) } catch (e) { none = e.message }
+  eq([/^No such command: nonsense/.test(none), w.TOOLS.every(t => w.cliHelp().includes('\n' + t.name.slice(8) + ' ')), /\.\./.test(w.cliHelp().replace(/…/g, '')), w.CLI_TEXT.includes('hive-browser open')], [true, true, false, true])
+  eq(['browser_console', 'browser_eval', 'browser_viewport', 'browser_upload'].every(n => w.TOOLS.some(t => t.name === n) && w.SAYS[n] !== undefined), true)
+  eq(['localhost:3000/a', '127.0.0.1:80', 'example.com', 'https://a.b/c', 'about:blank', ''].map(x => w.address(x)), ['http://localhost:3000/a', 'http://127.0.0.1:80', 'https://example.com', 'https://a.b/c', 'about:blank', ''])
+  eq(w.address('two words', { search: true }), 'https://www.google.com/search?q=two%20words')
+  for (const x of ['two words', 'javascript:alert(1)', 'data:text/html,x']) assert.throws(() => w.address(x))
+  eq(['http://localhost:1', 'http://app.localhost', 'file:///a', 'https://localhost.evil.com', 'nonsense'].map(w.isLocal), [true, true, true, false, false])
+  for (const x of ['Place order', 'Pay $12.00', 'Buy now', 'Send', 'Delete', '发送', '立即支付', 'Publish']) assert.ok(!ok('click', x), x)
+  for (const x of ['Show more', 'Sign in', 'Next', 'Accept all', 'Payload', 'Postcards']) assert.ok(ok('click', x), x)
+  assert.ok(ok('click', 'Reply', { link: true }) && ok('click', 'How to delete an account on any site', { link: true }) && !ok('click', 'Delete', { link: true }) && !ok('click', '', { frame: true }))
+  assert.ok(!ok('click', 'Yes, I want to delete my account', { link: true }) && !ok('click', 'Click here to permanently delete this repository', { link: true }))
+  for (const [name, o] of [['Pay now', {}], ['Delete repository', {}], ['Message #general', { box: true }], ['Type a message', { box: true, form: '' }]]) assert.ok(!ok('enter', name, o), name)
+  assert.ok(ok('enter', 'Search', { search: true, box: true }))
+  eq([['click', 'Reply'], ['click', 'Delete'], ['enter', 'Card', 'Pay'], ['click', '', '', true]].map(([kind, name, form, frame]) => w.final({ kind, name, form, frame })), [false, true, true, true])
+  assert.ok(ok('enter', 'Search', { search: true, form: 'Send' }) && !ok('enter', 'Message', { form: 'Send' }) && ok('enter', 'City', { form: 'Next' }))
+  eq(['4242 4242 4242 4242', '4242 4242 4242 4241', 'ghp_' + 'a1'.repeat(18), 'call 6512345678', 'hello'].map(w.secret), [true, false, true, false, false])
+  for (const [k, f] of Object.entries(w.PAGE)) assert.doesNotThrow(() => new (require('vm').Script)(f(1, 'x"</script>')), k)
+  const run = o => core.command({ engine: 'claude', workspace: '/tmp', permission: 'ask' }, 'x', { mcp: '{}', tools: true, ...o }).args.join(' ')
+  assert.ok(run({ browser: true }).includes('mcp__hive__browser_open') && !run({}).includes('browser_open') && !run({}).includes(core.BROWSER_SYS))
+}
+{ // the tools a bee has: what it writes, when, limits, going back
+  const bt = require('./beetools'), T = '2026-12-31'
+  eq(['daily 09:00', 'every weekday at 21:30', 'weekly mon,thu 9am', 'monthly 1 12:30pm', 'every 30', 'every 45 minutes', 'every 2 hours', 'once 2027-01-15T09:00', 'weekly mon-fri 09:00', 'every monday, wednesday and friday at 9 am', 'weekly sat to mon 10:00', 'monthly 15th 09:00'].map(bt.parseWhen), [
+    { mode: 'daily', time: '09:00' }, { mode: 'weekly', time: '21:30', days: [1, 2, 3, 4, 5] }, { mode: 'weekly', time: '09:00', days: [1, 4] }, { mode: 'monthly', time: '12:30', dom: 1 }, { mode: 'interval', every: 30 }, { mode: 'interval', every: 45 }, { mode: 'interval', every: 120 }, { mode: 'adhoc', at: '2027-01-15T09:00' },
+    { mode: 'weekly', time: '09:00', days: [1, 2, 3, 4, 5] }, { mode: 'weekly', time: '09:00', days: [1, 3, 5] }, { mode: 'weekly', time: '10:00', days: [0, 1, 6] }, { mode: 'monthly', time: '09:00', dom: 15 }])
+  for (const bad of ['', 'soon', 'daily', 'daily 25:00', 'weekly xyz 09:00', 'every 2', 'every 7 days', 'every 30 seconds', 'monthly 40 09:00', 'once tomorrow', 'daily 09:00 and 17:00', 'monthly 1,15 09:00', 'weekly mon-fri-sun 09:00', 'weekly month 09:00', 'daily except friday 09:00']) assert.throws(() => bt.parseWhen(bad), undefined, bad)
+  // the block a CLI without tools ends its reply with
+  const b = bt.parseBlock('Done.\n\n```hive\n{"remember": ["Ships on Friday"], "tasks": [{"text": "Write docs", "status": "todo"}, "Tidy"], "ask_user": {"question": "Blue?", "options": ["Yes"]}, "hand_off": {"bee": "Pip", "task": "x"}}\n```\n')
+  eq([b.text, b.acts.map(x => x.tool)], ['Done.', ['remember', 'task', 'task', 'ask_user', 'hand_off']])
+  eq([bt.parseBlock('No block').acts, bt.parseBlock('Hi\n```hive\nnot json\n```'), bt.parseBlock('```hive\n{"remember":["x"]}\n```\nand more text').acts], [[], { text: 'Hi', acts: [] }, []])
+  eq(['token: abcd1234efgh', 'password is hunter2!', 'sk-ant-REDACTED', '密码是 abc12345', 'The token budget is 200k', 'Passwords are kept in 1Password'].map(bt.secretish), [true, true, true, true, false, false])
+  eq(['ghp_' + 'a1'.repeat(18), 'sk_live_' + 'x'.repeat(20), 'AKIA' + 'B'.repeat(16), 'Uses sketch-ruler-component', 'The pk_customer_identifier column', 'skeleton-loading-states are used', 'sk-learn is spelled scikit-learn'].map(bt.secretish), [true, true, true, false, false, false, false])
+  eq([' NO_REPLY ', '**NO_REPLY**', 'NO_REPLY: nothing', 'All good'].map(bt.quiet), [true, true, false, false])
+  // usage limits: when it is over, 0 when it does not say, null when it is about something else
+  const now = new Date('2026-12-31T14:00:00').getTime(), lim = s => bt.limitOf(s, now), hm = t => new Date(t).toString().slice(0, 21)
+  eq([hm(lim("You've hit your limit · resets 3pm (America/New_York)")), hm(lim("You've hit your session limit · resets 9:30am")), hm(lim('You have hit your weekly limit · resets Jan 3 at 9am')), lim('Claude AI usage limit reached|1798767600'), lim('Usage limit reached, try again in 1 hour 5 minutes') - now],
+    ['Thu Dec 31 2026 15:00', 'Fri Jan 01 2027 09:30', 'Sun Jan 03 2027 09:00', 1798767600000, 65 * 60000])
+  eq([lim('usage limit reached'), lim('TypeError: x is not a function'), lim('The rate limiter resets every hour')], [0, null, null])
+  // where a session can be picked up
+  const L = [{ role: 'user', t: 1 }, { role: 'assistant', uid: 'u1' }, { role: 'run', sid: 's1' }, { role: 'user', t: 2 }, { role: 'assistant', uid: 'u2' }, { role: 'assistant', sub: true, uid: 'x' }, { role: 'run', sid: 's1' }, { role: 'user', t: 3 }]
+  eq([bt.resumePoint(L, 0), bt.resumePoint(L, 3), bt.resumePoint(L, 7), bt.resumePoint([{ role: 'user' }, { role: 'assistant' }, { role: 'user' }], 2), bt.resumePoint([...L.slice(0, 3), { role: 'system', cut: true }, { role: 'user' }], 4)], [{ fresh: true }, { sid: 's1', at: 'u1' }, { sid: 's1', at: 'u2' }, null, { fresh: true }])
+  assert.ok(bt.digest([{ role: 'user', text: 'Hi' }, { role: 'tool', text: 'ls' }, { role: 'assistant', text: 'Yo' }]).includes('User: Hi\n\nYou: Yo')); eq(bt.digest([]), ''); assert.ok(!bt.digest([{ role: 'user', text: 'Old' }, { role: 'system', cut: true }, { role: 'user', text: 'New' }]).includes('Old'))
+  eq(bt.parseIdeas('Sure: {"ideas":[{"title":"A","prompt":"do a"},{"title":"no prompt"}]}').map(x => x.title), ['A']); eq([bt.parseIdeas('none'), bt.parseIdeas('{"ideas":[]}')], [null, []])
+  assert.ok(bt.noteText([{ file: 'a.js', from: 3, to: 5, code: 'x', text: 'Rename' }]).includes('Lines: 3-5\n> x\nNote: Rename'))
+  // command line: tools without asking, a session forked at a message
+  const x = core.command({ engine: 'claude', workspace: '/tmp', permission: 'safe', sessionId: 's1', fork: { at: 'u1' } }, 'hi', { mcp: '{"x":1}', tools: true }).args
+  assert.ok(x.join(' ').endsWith('--resume s1 --fork-session --resume-session-at u1') && x[x.indexOf('--append-system-prompt') + 1] === core.BEE_TOOLS_SYS && x[x.indexOf('--allowedTools') + 1].includes('mcp__hive__remember') && x.includes('--mcp-config'))
+  // the parser keeps the id of a reply and reports a used-up plan
+  const out = [], p = makeParser(e => out.push(e), () => {}, () => {})
+  p.feed(JSON.stringify({ type: 'assistant', uuid: 'u9', message: { id: 'm', content: [{ type: 'text', text: 'Hello' }] } }) + '\n' + JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1798767600 } }) + '\n' + JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } }) + '\n')
+  eq([out.find(e => e.role === 'assistant').uid, out.filter(e => e.role === 'limit').map(e => e.until)], ['u9', [1798767600000]])
+  eq([0, 1].map(k => { const o = []; makeParser(e => o.push(e), () => {}, () => {}).feed(JSON.stringify({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: 't', ...[{ name: 'mcp__hive__ask_user', input: { question: 'Blue?' } }, { name: 'mcp__x__y', input: { query: 'q' } }][k] }] } }) + '\n'); return [o[0].name, o[0].text] }), [['Ask you', 'Ask you: Blue?'], ['mcp__x__y', 'mcp__x__y(q)']])
+  // memory written while working: added, said again, taken out, brought back, never what the user struck out
+  const Y = require('./layers'), l = Y.empty(), n1 = Y.note(l, { text: 'Posts go out at 9 pm.', bee: 'a' }, T)
+  eq([n1.op, Y.note(l, { text: 'posts go out at 9 pm' }, T).op, l.obs.length], ['add', 'again', 1])
+  eq([Y.find(l, 'Posts go out at 9 pm').id, Y.find(l, 'Something else entirely')], [n1.id, null])
+  assert.ok(Y.drop(l, n1.id, T, 'x') && l.obs[0].state === 'replaced' && Y.restore(l, n1.id) && l.obs[0].state !== 'replaced')
+  Y.reject(l, n1.id, T); eq(Y.note(l, { text: 'Posts go out at 9 pm' }, T).op, 'wrong')
+  const l2 = Y.empty(), n2 = Y.note(l2, { text: 'One' }, T); Y.erase(l2, n2.id); eq([l2.obs, l2.facts], [[], []])
+}
+{ // the order of the sidebar: folders, pins, bees and groups
+  const Side = require('./side'), item = (key, t, hot) => ({ key, name: key.slice(2), t, hot }), items = [item('b:a', 1), item('b:b', 3), item('r:c', 2), item('b:d', 0, true)], keys = l => { const r = Side.arrange(l, items), k = x => (x.kids ? [x.key, x.kids.map(y => y.key)] : x.key); return [r.pinned.map(k), r.list.map(k)] }
+  let l = Side.clean(null); eq(l, { sort: 'recent', folders: [], order: [], pins: [] }); eq(keys(l), [[], ['b:d', 'b:b', 'r:c', 'b:a']])      // the ones at work first, then the latest
+  eq(keys({ ...l, sort: 'name' })[1], ['b:a', 'b:b', 'r:c', 'b:d'])
+  l = Side.add(l, 'f1', { name: 'Shop' }, ['b:a', 'r:c']); eq(keys(l), [[], [['f:f1', ['r:c', 'b:a']], 'b:d', 'b:b']]); eq([Side.folderOf(l, 'b:a').name, Side.folderOf(l, 'b:b'), Side.taken(l, ' shop '), Side.taken(l, 'shop', 'f1')], ['Shop', undefined, true, false])
+  const m = Side.move(l, 'b:b', { by: 'b:a', folder: 'f1' }, Side.arrange(l, items)); eq([m.sort, keys(m)], ['manual', [[], [['f:f1', ['r:c', 'b:b', 'b:a']], 'b:d']]])      // a place of its own: from here on the order is the user's
+  eq(keys(Side.move(m, 'b:b', { by: 'b:d', after: true }, Side.arrange(m, items)))[1], [['f:f1', ['r:c', 'b:a']], 'b:d', 'b:b']); eq(Side.move(l, 'f:f1', { folder: 'f1' }), l); eq(Side.move(l, 'b:a', { folder: 'gone' }), l)
+  const p = Side.pin(l, 'b:a', true); eq(keys(p), [['b:a'], [['f:f1', ['r:c']], 'b:d', 'b:b']]); eq(keys(Side.pin(p, 'b:a', false)), keys(l)); eq(keys(Side.drop(p, 'f1')), [['b:a'], ['b:d', 'b:b', 'r:c']])
+  eq(Side.drop(m, 'f1').order.slice(0, 3), ['r:c', 'b:b', 'b:a'])      // what was in a folder takes its place
+  eq(Side.clean({ sort: 'x', folders: [{ id: 'f1', name: ' A ', color: 'red', keys: ['b:a', 'b:a', 'b:gone', 7] }, { id: 'f1', name: 'B' }, { id: 'f2', name: 'C', keys: ['b:a', 'b:b'] }, { id: '../x', name: 'D' }, { id: 'f3' }], order: ['f:f1', 'f:f9', 'b:a', 'b:d'], pins: ['b:gone', 'f:f2'] }, k => k !== 'b:gone'),
+    { sort: 'recent', folders: [{ id: 'f1', name: 'A', icon: 'layers', color: '', keys: ['b:a'] }, { id: 'f2', name: 'C', icon: 'layers', color: '', keys: ['b:b'] }], order: ['f:f1', 'b:d'], pins: ['f:f2'] })      // whatever was saved, it holds together
+}
+{ // chats: what is the bee's and what is its own, and which ones the sidebar shows
+  const bee = { id: 'c1', name: 'Mochi', model: 'opus', workspace: '/w', sessionId: 's', tail: ['x'], status: 'running', queue: [1] }
+  const c = common.asChat(bee, { id: 'c2', bee: 'c1', kind: 'chat', title: 'Side' })
+  eq([c.name, c.model, c.workspace, c.sessionId, c.tail, c.queue, c.status], ['Mochi', 'opus', '/w', undefined, undefined, undefined, 'idle'])
+  bee.name = 'Pip'; eq([c.name, JSON.parse(JSON.stringify(c))], ['Pip', { id: 'c2', bee: 'c1', kind: 'chat', title: 'Side' }])
+  const now = Date.now(), k = (id, ago, more) => ({ id, kind: 'chat', status: 'idle', lastEndAt: now - ago * 3600000, ...more })
+  const r = common.chatRows([k('old1', 50), k('old2', 60), k('new', 1), k('run', 0, { status: 'running' }), k('ask', 70, { asks: [1] }), k('auto', 1, { kind: 'auto' }), k('tab', 90)], ['tab'])
+  eq([r.rows.map(x => x.id), r.older.map(x => x.id)], [['ask', 'run', 'new', 'tab'], ['auto', 'old1', 'old2']])
+  eq([common.titleFrom('## Fix the *login* page\nmore'), common.titleFrom('x'.repeat(60)).length], ['Fix the login page', 48])
+}
+{ // desk: tasks, automations, questions, asking and handing over, looking around, going back, workspaces
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-'))), dir = path.join(root, 'shop'), logs = path.join(root, 'logs'), { asChat } = common
+  fs.mkdirSync(dir); fs.mkdirSync(logs)
+  const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  g('init', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); g('add', '.'); g('commit', '-m', 'first')
+  const bee = (id, name, permission = 'full') => ({ id, name, task: 'shop', engine: 'claude', workspace: dir, permission, status: 'idle', schedule: { mode: 'manual' }, model: '' })
+  const S = { agents: [bee('b1', 'Mochi', 'safe'), bee('b2', 'Pip')], chats: [], autos: [], tasks: [], ideas: [], spaces: [], projects: [{ id: 'p1', path: dir, name: 'shop', setup: 'touch ready' }], settings: {}, feed: [] }
+  const ran = [], busy = new Set(), fed = [], settled = [], L = require('./layers')
+  const logFile = id => path.join(logs, id + '.jsonl'), readLog = id => { try { return fs.readFileSync(logFile(id), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch { return [] } }
+  const beeFor = a => (a.bee ? S.agents.find(b => b.id === a.bee) : a), anyId = id => [...S.agents, ...S.chats].find(x => x.id === id)
+  let nChat = 0
+  const h = { get state() { return S }, byId: id => S.agents.find(a => a.id === id), anyId, beeFor, asChat, chatsOf: b => S.chats.filter(c => c.bee === b.id), runners: () => [...S.agents, ...S.chats], alive: a => !!anyId(a.id), logFile, readLog,
+    run: (a, prompt, why, meta = {}) => { ran.push({ id: a.id, prompt, why, meta }); a.status = 'running'; a.ctx = { why, auto: meta.auto, autoRun: meta.autoRun }; busy.add(a.id) }, actions: { run: (a, p) => ran.push({ id: a.id, prompt: p, why: 'chat', meta: {} }), stop: a => { busy.delete(a.id); a.status = 'stopped'; a.queue = []; delete a.limit } },
+    log: (a, e) => fs.appendFileSync(logFile(a.id), JSON.stringify({ t: Date.now(), ...e }) + '\n'), note: () => {}, idxFile: (a, x = '') => path.join(logs, a.id + x + '.idx'), event: (a, text, kind) => fed.push([a.id, text, kind]), push: () => {}, save: () => {}, send: () => {}, say: () => {}, noteChanges: () => {}, drainFolder: () => {},
+    newChat: (b, f) => { const c = asChat(b, { id: 'c' + ++nChat, bee: b.id, kind: 'chat', createdAt: Date.now(), ...f }); S.chats.push(c); return c }, chatDelete: c => { S.chats = S.chats.filter(x => x !== c) }, wsRoot: () => root,
+    layerOf: (r, k) => L.load(r, k) || L.empty(), layerWrite: (r, k, l) => L.save(r, k, l), today: () => '2026-12-31', settleOwed: a => settled.push(a.id), overBudget: () => false, parseSchedule: s => s, needProject: id => S.projects.find(p => p.id === id), dirOf: a => a.workspace, busy: id => busy.has(id), dirBusy: () => false, spare: c => !busy.has(c.id) && !c.pin, newStart: c => { c.sessionId = undefined; c.carry = 'told' }, viewing: () => '',
+    pexec: async (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), shell: async (cmd, cwd) => { try { return { code: 0, out: execFileSync('/bin/sh', ['-c', cmd], { cwd, encoding: 'utf8' }) } } catch (e) { return { code: e.status || 1, out: '' } } } }
+  const desk = require('./desk')(h), [A, B] = S.agents, end = (c, last, clean = true, more = {}) => { busy.delete(c.id); c.status = clean ? 'idle' : 'error'; return desk.after(c, { clean, reply: last, last, err: clean ? '' : last, ms: 5, ...more }) }
+  const tool = (a, n, x, close = () => {}) => desk.tool(a, n, x, close)
+  const tests = async () => {
+    // memory
+    assert.ok((await tool(A, 'remember', { text: 'Tests run with jest' })).text.startsWith('Saved')); await assert.rejects(tool(A, 'remember', { text: 'The api key: abc123def456' }), /key or a password/)
+    desk.memUndo(A, 'b1', L.load(root, 'b1').obs[0].id, 'add'); eq(L.load(root, 'b1').obs, [])
+    // tasks
+    const id = (await tool(A, 'task', { op: 'add', text: 'Write docs' })).text.match(/t[0-9a-f]+/)[0]
+    await tool(A, 'task', { op: 'update', id, status: 'done' }); assert.ok(S.tasks[0].status === 'done' && S.tasks[0].doneAt); await assert.rejects(tool(B, 'task', { op: 'update', id, status: 'todo' }), /No task with that id/)
+    // automations: a bee cannot set the shell check, nor change anything while planning
+    await tool(A, 'automation', { op: 'create', name: 'Look', prompt: 'Look', when: 'daily 09:00', precheck: 'rm -rf /' }); eq([S.autos[0].precheck, S.autos[0].by, S.autos[0].bee], ['', 'Mochi', 'b1'])
+    await assert.rejects(tool({ ...A, permission: 'plan' }, 'automation', { op: 'create', prompt: 'x', when: 'daily 09:00' }), /planning/)
+    const x = S.autos[0]; await desk.autoRun(x, {}); const c1 = S.chats[0]
+    eq([c1.kind, c1.auto, x.runs[0].st, ran.pop().why], ['auto', x.id, 'running', 'schedule']); await desk.autoRun(x, {}); eq(x.runs[0].st, 'skipped')
+    assert.ok(end(c1, 'NO_REPLY')); eq([x.runs[1].st, c1.quiet], ['quiet', true])
+    x.precheck = 'exit 1'; await desk.autoRun(x, {}); eq([x.runs[0].st, S.chats.length], ['skipped', 1])
+    x.precheck = ''; x.lastSchedKey = ''; x.grace = 60; desk.autoTick(new Date('2027-01-05T15:00')); eq(x.runs[0].st, 'missed'); x.lastSchedKey = ''; desk.autoTick(new Date('2027-01-06T09:30')); eq(x.runs[0].st, 'running'); end(S.chats[1], 'ok')
+    // the Mac was off over midnight: a run that is not too late still runs, and the clock going back starts nothing twice
+    x.schedule = { mode: 'daily', time: '23:30' }; x.lastSchedKey = '2027-01-06 23:30'; desk.autoTick(new Date('2027-01-08T00:10')); eq([x.lastSchedKey, x.runs[0].st], ['2027-01-07 23:30', 'running']); end(S.chats[2], 'ok'); const had = x.runs.length; desk.autoTick(new Date('2027-01-07T20:00')); eq(x.runs.length, had); ran.length = 0
+    // paused while its check ran, or started twice at once: not run
+    x.precheck = 'true'; const p1 = desk.autoRun(x, {}); eq(desk.autoGoing(x), true); desk.autoSet(x.id, 'off'); await p1; eq([x.runs.length, ran.length], [had, 0]); desk.autoSet(x.id, 'on'); x.precheck = ''
+    // set up in a chat with fewer rights than the bee: the runs have no more; not at all in work that came from another bee
+    const low = h.newChat(B, { permission: 'safe' }); await tool(low, 'automation', { op: 'create', name: 'Capped', prompt: 'x', when: 'every 30' }); const cap = S.autos[S.autos.length - 1]
+    await desk.autoRun(cap, {}); const cc = S.chats[S.chats.length - 1]; eq([cap.permission, cc.permission], ['safe', 'safe']); await assert.rejects(tool({ ...low, bee: 'b2', depth: 1 }, 'automation', { op: 'create', prompt: 'x', when: 'every 30' }), /came from another bee/)
+    // a run whose chat is gone or was never started again does not block the next one; one that waits for a limit does
+    B.permission = 'plan'; busy.clear(); await desk.autoRun(cap, { by: 'you' }); B.permission = 'full'; eq(S.chats.pop().permission, 'plan'); cap.runs.shift(); ran.length = 0      // the bee may do less by now: so may the runs
+    cc.limit = { until: Date.now() + 1e6 }; busy.clear(); eq(desk.autoGoing(cap), true); cc.limit = { until: Date.now() - 1000 }; eq(desk.autoGoing(cap), false); cc.limit.auto = true; eq(desk.autoGoing(cap), true); delete cc.limit; eq(desk.autoGoing(cap), false); desk.over(cc, 'x'); eq(cap.runs[0].st, 'stopped')
+    desk.autoSave({ id: cap.id, label: 'Capped', prompt: 'x', schedule: { mode: 'adhoc', at: '2026-01-01T09:00' }, on: false }); eq([Object.hasOwn(cap, 'permission'), cap.on], [false, false]); desk.autoSave({ id: cap.id, label: 'Capped', prompt: 'x', schedule: { mode: 'adhoc', at: '2099-01-01T09:00' } }); eq(cap.on, true); desk.autoSet(cap.id, 'remove'); ran.length = 0
+    // a question to the user: the answer reaches the bee; the round ending first closes it
+    const q = tool(A, 'ask_user', { question: 'Blue?', options: ['Yes', 'No'] }); desk.answer(A, A.asks[0].id, 'Yes'); eq([(await q).text, A.asks], ['The user answered: Yes', []])
+    const q2 = tool(A, 'ask_user', { question: 'Red?' }); desk.closeAsks(A); assert.ok(/No answer/.test((await q2).text))
+    // asking and handing over: never with more rights than the bee it comes from, and not in circles
+    const a1 = tool(A, 'ask_bee', { bee: '@pip', question: 'Port?' }), c2 = S.chats[S.chats.length - 1]; eq([c2.kind, c2.bee, c2.permission], ['ask', 'b2', 'safe']); end(c2, '8080'); assert.ok((await a1).text.includes('8080'))
+    await assert.rejects(tool(A, 'ask_bee', { bee: 'Mochi', question: 'x' }), /That is you/); await assert.rejects(tool(A, 'ask_bee', { bee: 'Nobody', question: 'x' }), /no bee called/); await assert.rejects(tool({ ...c2, bee: 'b2', depth: 2 }, 'hand_off', { bee: 'Mochi', task: 'x' }), /already came from another bee/)
+    const a2 = tool(A, 'ask_bee', { bee: 'Pip', question: 'Again?' }), c3 = S.chats[S.chats.length - 1]; c3.limit = { until: Date.now() + 1e6 }; end(c3, 'limit', false); await assert.rejects(a2, /gave no answer/)      // it does not wait for hours
+    await tool(A, 'hand_off', { bee: 'Pip', task: 'Ship it', report: true }); const c4 = S.chats[S.chats.length - 1]; end(c4, 'Shipped'); eq([ran[ran.length - 1].id, ran[ran.length - 1].prompt.includes('Shipped')], ['b1', true]); busy.clear()
+    const run = h.run; h.run = (a, ...x) => { if (a.kind !== 'job') return run(a, ...x); a.status = 'error'; h.log(a, { role: 'error', text: 'No folder' }); desk.over(a, 'No folder') }; const nr = ran.length; await assert.rejects(tool(A, 'hand_off', { bee: 'Pip', task: 'Nope', report: true }), /could not start: No folder/); eq(ran.length, nr); h.run = run      // said at once, and once
+    const a3 = tool(A, 'ask_bee', { bee: 'Pip', question: 'Gone?' }), c33 = S.chats[S.chats.length - 1]; h.chatDelete(c33); desk.over(c33, 'Its chat was deleted'); await assert.rejects(a3, /Its chat was deleted/); busy.clear()
+    // looking around: read only, ideas in, the chat is gone, dismissed ones are remembered
+    desk.look(B, 'you'); const c5 = S.chats[S.chats.length - 1]; eq([c5.kind, c5.permission], ['look', 'plan']); end(c5, '{"ideas":[{"title":"Add a test","prompt":"Write one"},{"title":"B","prompt":"b"}]}')
+    eq([S.ideas.length, S.chats.includes(c5)], [2, false]); desk.ideaDo(S.ideas[0].id, 'task'); eq(S.tasks[S.tasks.length - 1].text, 'Add a test'); assert.ok(S.ideas[0].off)
+    desk.look(B, 'you'); end(S.chats[S.chats.length - 1], 'I found nothing I can list'); desk.look(B); end(S.chats[S.chats.length - 1], 'offline', false); eq(S.ideas.length, 2); B.engine = 'dsh'; assert.throws(() => desk.look(B), /only read/); B.engine = 'claude'      // a look that fails keeps the ideas there are
+    // a limit: goes on by itself with the same message
+    const c6 = h.newChat(A, {}); eq(desk.limitHit(c6, 'Usage limit reached, try again in 1 minute', 0, { prompt: 'P', why: 'chat', meta: {} }), 'limit'); desk.tick(new Date(Date.now() + 30000)); eq(ran.filter(r => r.id === c6.id).length, 0); desk.tick(new Date(Date.now() + 90000)); eq(ran.filter(r => r.id === c6.id).map(r => r.prompt), ['P']); end(c6, 'ok'); eq(c6.limit, undefined)
+    eq(desk.limitHit(c6, 'Something else', 0), ''); desk.limitHit(c6, 'usage limit reached', 0); desk.limitSet(c6, 'drop'); eq([c6.limit, settled], [undefined, [c6.id]])
+    // going back: the files and the conversation, what is cut off is kept
+    const c7 = h.newChat(A, { sessionId: 's1' }), sha = await core.snapshotAsync(dir, h.idxFile(c7, '-r'))
+    for (const e of [{ role: 'user', text: 'one', t: 1 }, { role: 'assistant', text: 'ok', uid: 'u1', t: 2 }, { role: 'run', sid: 's1', t: 3 }, { role: 'user', text: 'two', t: 4 }, { role: 'snap', of: 4, sha, dir, t: 4 }, { role: 'assistant', text: 'did', uid: 'u2', t: 5 }, { role: 'run', sid: 's1', t: 6 }]) h.log(c7, e)
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n'); fs.mkdirSync(path.join(dir, 'n')); fs.writeFileSync(path.join(dir, 'n/new.txt'), 'x')
+    const sub = path.join(dir, 'sub'); fs.mkdirSync(sub); for (const a of [['init'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-m', 'x']]) execFileSync('git', a, { cwd: sub, stdio: 'ignore' })      // a repo of its own inside it is left alone
+    eq(desk.rewindInfo(c7, 4), { exact: true, files: [{ st: 'M', file: 'a.txt' }, { st: 'A', file: 'n/new.txt' }], text: 'two' })
+    const c70 = h.newChat(A, {}); for (const e of [{ role: 'user', text: 'one', t: 1 }, { role: 'snap', of: 1, sha, dir: '/elsewhere', t: 1 }]) h.log(c70, e)          // made in a folder the chat is not in any more
+    eq(desk.rewindInfo(c70, 1).files, null); assert.throws(() => desk.rewind(c70, 1, { files: true }), /not kept/); h.chatDelete(c70)
+    { const r = path.join(root, 'ign'), put = (f, s) => fs.writeFileSync(path.join(r, f), s), ix = path.join(root, 'ign.idx'); fs.mkdirSync(r); execFileSync('git', ['init'], { cwd: r, stdio: 'ignore' }); put('.env', 'old'); const s0 = core.snapshot(r, ix); put('.gitignore', '.env'); put('.env', 'new')          // ignored since: no copy is kept of it, so it stays
+      eq(core.changedSince(r, s0, ix).map(x => x.file), ['.gitignore']); core.restoreTo(r, s0, core.snapshot(r, ix), ix); eq([fs.readFileSync(path.join(r, '.env'), 'utf8'), fs.existsSync(path.join(r, '.gitignore'))], ['new', false]) }
+    const n = S.chats.length; eq(desk.rewind(c7, 4, { files: true, chat: true }), { text: 'two' })
+    assert.ok(fs.existsSync(path.join(sub, '.git'))); fs.rmSync(sub, { recursive: true }); eq([fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), fs.existsSync(path.join(dir, 'n')), g('status', '--porcelain'), c7.sessionId, c7.fork, S.chats.length], ['one\n', false, '', 's1', { at: 'u1' }, n + 1])
+    eq([readLog(c7.id).filter(e => e.role === 'user').map(e => e.text), readLog(S.chats[n].id).length, readLog(S.chats[n].id).filter(e => !e.copy).map(e => e.role)], [['one'], 7, ['user', 'snap', 'assistant', 'run']])
+    const f = desk.fork(c7, 0), c8 = anyId(f.id); eq([c8.sessionId, c8.fork, c8.title, readLog(c8.id).filter(e => !e.copy).length], ['s1', { at: 'u1' }, 'Chat (fork)', 1])
+    c7.permission = 'plan'; eq([anyId(desk.fork(c7, 0).id).permission, Object.hasOwn(c8, 'permission')], ['plan', false]); delete c7.permission      // a copy may do no more than the chat it is made from
+    await assert.rejects(core.snapshotAsync((fs.writeFileSync(path.join(dir, 'big.bin'), 'x'.repeat(5000)), dir), h.idxFile(c7, '-r'), 1000), /Too much/); fs.rmSync(path.join(dir, 'big.bin'))
+    // a workspace: a branch in a folder of its own, set up, and removed with its branch kept
+    const w = await desk.spaceNew({ project: 'p1', name: 'Dark mode', bee: 'b1', first: 'Start' }), sp = S.spaces[0], c9 = anyId(w.chat); await new Promise(r => setTimeout(r, 50))
+    eq([sp.branch, sp.base, fs.existsSync(path.join(sp.path, 'a.txt')), fs.existsSync(path.join(sp.path, 'ready')), c9.workspace, ran[ran.length - 1].prompt], ['dark-mode', 'main', true, true, sp.path, 'Start'])
+    eq(desk.spaceInfo(sp.id), { dirty: true, ahead: 0 }); assert.throws(() => desk.spaceRemove(sp.id), /working in it/); busy.clear(); c9.limit = { until: Date.now() + 1e6, auto: true }; desk.spaceRemove(sp.id); eq([c9.limit, c9.status, c9.carry], [undefined, 'stopped', 'told'])
+    eq([fs.existsSync(sp.path), S.spaces, c9.workspace, g('branch', '--list', 'dark-mode').trim()], [false, [], dir, 'dark-mode']); await assert.rejects(desk.spaceNew({ project: 'p1', name: 'x', bee: 'b1', branch: '--bad' }), /branch name/)
+    // a bee from another agent's folder
+    fs.mkdirSync(path.join(root, 'other/skills/tea'), { recursive: true }); fs.writeFileSync(path.join(root, 'other/SOUL.md'), '# Teabot\nYou make tea.'); fs.writeFileSync(path.join(root, 'other/skills/tea/SKILL.md'), '---\nname: tea\n---\nx')
+    const pk = desk.peek(path.join(root, 'other')); eq([pk.name, pk.from, pk.skills.map(s => s.name)], ['Teabot', 'SOUL.md', ['tea']])
+    desk.gone(A); eq([S.autos.length, S.tasks.some(t => t.bee === 'b1')], [0, false])
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+  tests().then(() => console.log('ok'), e => { console.error(e); process.exit(1) })
+}
