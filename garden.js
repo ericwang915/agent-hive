@@ -20,7 +20,9 @@ function keepOld(histDir, name, file) {
   const old = read(file)
   if (!old) return
   fs.mkdirSync(histDir, { recursive: true })
-  fs.writeFileSync(path.join(histDir, `${name}-${stamp()}.md`), old)
+  let d = new Date()
+  while (fs.existsSync(path.join(histDir, `${name}-${stamp(d)}.md`))) d = new Date(+d + 1)          // two changes in the same millisecond are two versions
+  fs.writeFileSync(path.join(histDir, `${name}-${stamp(d)}.md`), old)
   for (const f of versions(histDir, name).slice(0, -KEEP)) fs.rmSync(path.join(histDir, f), { force: true })
 }
 

@@ -518,6 +518,8 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq([garden.writeMemory(root, 'hive', '- User likes concise code', 'Dreamer'), garden.writeMemory(root, 'hive', '- New preference', 'Dreamer')], [false, true])
   const mh = fs.readdirSync(path.join(root, 'memory', '.history')).filter(f => f !== 'CHANGES.md')
   assert.ok(mh.length === 1 && fs.readFileSync(path.join(root, 'memory', '.history', mh[0]), 'utf8').includes('concise'))
+  { const D = Date, r2 = path.join(root, 'same-ms'); try { global.Date = class extends D { constructor(...a) { super(...(a.length ? a : [1767225600000])) } }; for (const x of ['- a', '- b', '- c']) garden.writeMemory(r2, 'same-ms', x, 't') } finally { global.Date = D }
+    eq(garden.memoryHistory(r2, 'same-ms').map(x => x.text), ['- b', '- a']) }
   // history: newest first, who changed it is logged, an earlier version can be brought back, and only the newest thirty are kept
   { const h = garden.memoryHistory(root, 'hive')
     eq([h.length, h[0].text, Math.abs(h[0].t - Date.now()) < 60000], [1, '- User likes concise code', true])
