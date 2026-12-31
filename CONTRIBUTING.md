@@ -10,13 +10,32 @@ npm start
 npm test
 ```
 
+`npm run dist` builds an ad-hoc signed `.zip` and `.dmg` into `dist/`; `npm run dist:signed` signs and notarizes them (needs `CSC_NAME` and `NOTARYTOOL_PROFILE`).
+
 Set `HIVE_DATA=/some/dir` to use a throwaway state directory instead of your real one.
 
 ## How the code is laid out
 
 There is no build step and no framework. The renderer is plain HTML, CSS and JS; the main process is one Electron file.
 
-Logic that does not need Electron lives in `core.js`, `team.js`, `queen.js` and `garden.js`, and is covered by `test.js`. If you change behaviour there, add or update a test. UI changes do not need tests, but please include a screenshot in the pull request.
+Logic that does not need Electron lives in `core.js`, `team.js`, `queen.js`, `garden.js`, `layers.js`, `side.js`, `beetools.js` and `desk.js` (which is handed what it needs from `main.js`), and is covered by `test.js`. If you change behaviour there, add or update a test. UI changes do not need tests, but please include a screenshot in the pull request.
+
+The main window is `index.html`: `shell.css` is the frame around the pages and `style.css` the rest and the colours; `sidebar.js` draws the list, `bee.js` a bee's page, `pages.js` Activity, Tasks and Automations, `newbee.js` the new-bee dialog, and `app.js` everything else. A conversation is `chat.html` with `chat.css`, `chat.js` and `chatplus.js`, shown in a frame or in a window of its own. The scripts of a page share one scope, so a name at the top level can be used only once. Fonts are in `fonts/`.
+
+| File | Role |
+|---|---|
+| `main.js` | Main process: state, processes, scheduling, relays, git, approvals, groups and Queen |
+| `core.js` | Engines and their command lines, schedule keys, output parsers, git and worktree helpers |
+| `team.js`, `queen.js` | The graph of a relay; Queen's tools and dispatch rules |
+| `desk.js`, `beetools.js` | What goes on around the chats: automations, tasks, questions, going back, workspaces, pull requests; the tools a bee has for the app |
+| `browser.js`, `browsertools.js`, `browserpane.js`, `webcli.js` | The built-in browser: its pages, its tools and what needs an OK, the panel, and the `hive-browser` command |
+| `garden.js`, `layers.js` | Skills and memory files; layered memory and the prompts of the night bees |
+| `events.js`, `outputs.js`, `files.js`, `update.js` | Event triggers; what the bees made; the file browser; upgrades |
+| `skinstore.js`, `skins/` | Skins that are installed later; the built-in characters, one WebP each, and `q.webp` for the Queen. `scripts/skins/cut_sheet.py` cuts a sheet of characters into them |
+| `approve-mcp.js`, `hive-mcp.js` | Small MCP servers that call back into the app |
+| `test.js` | Tests for everything that does not need Electron |
+
+The pictures in the READMEs and on the website (`docs/`) come from a throwaway state directory. Please do not add one that shows your own projects.
 
 ## Adding an engine
 

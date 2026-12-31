@@ -4,195 +4,326 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Hive: your coding agents, working as a hive</title>
-<meta name="description" content="A free, open-source Mac app that turns Claude Code, Codex, Gemini CLI and Cursor Agent into a team you can watch, schedule and steer.">
+<meta name="description" content="A free, open-source Mac app that runs Claude Code, Codex, Gemini CLI, Cursor Agent and others side by side, lets them hand work to each other, and keeps them going while you are away.">
+<link rel="canonical" href="https://ericwang915.github.io/agent-hive/">
 <meta property="og:title" content="Agent Hive">
-<meta property="og:description" content="One Queen. Many bees. Your coding agents, working as a hive. Free and open source for macOS.">
+<meta property="og:description" content="Your coding agents, working as a hive. Free and open source for macOS.">
 <meta property="og:image" content="https://ericwang915.github.io/agent-hive/social-preview.png">
+<meta property="og:url" content="https://ericwang915.github.io/agent-hive/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FDFCFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face { font-family: Nunito; font-weight: 600 900; font-display: swap; src: url(fonts/nunito.woff2) format("woff2") }
+@font-face { font-family: Inter; font-weight: 400 700; font-display: swap; src: url(fonts/inter.woff2) format("woff2") }
 :root {
-  --bg: #FBFAF7; --card: #FFFFFF; --ink: #2B241C; --ink2: #5C5246; --mute: #8A8175; --line: #ECE6DC;
-  --honey: #F0A93B; --honey-soft: #FFF3D9; --honey-ink: #B9741A; --clay: #D97757; --clay-ink: #B5543A;
-  --shadow: 0 10px 30px rgba(70, 50, 20, .10);
+  color-scheme: light dark;
+  --bg: #FDFCFA; --band: #F6F3EC; --card: #FFF; --line: #E2DCD0; --ink: #2F2D29; --ink2: #55524C; --mute: #6F6A61;
+  --clay: #C25F3D; --clay-ink: #A84A27; --honey: #F6C86B; --cell: #FFF7E0; --code: #2F2D29;
+  --shadow: 0 1px 2px rgba(60, 45, 20, .06), 0 18px 50px -18px rgba(60, 45, 20, .28);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #1C1814; --card: #26211B; --ink: #F3EEE6; --ink2: #CFC6B8; --mute: #9A9084; --line: #3A332A; --honey-soft: #3A2E18; --honey-ink: #F3BE5A; --clay-ink: #F0A088; --shadow: 0 10px 30px rgba(0, 0, 0, .35); color-scheme: dark }
+  :root { --bg: #1F1E1D; --band: #262523; --card: #2B2A28; --line: #3D3B37; --ink: #ECE9E2; --ink2: #C3BFB6; --mute: #A09B91; --clay: #C25F3D; --clay-ink: #EE9C7C; --honey: #C99A3D; --cell: #33302A; --code: #141312; --shadow: 0 18px 50px -18px rgba(0, 0, 0, .6) }
 }
 * { box-sizing: border-box }
-html { scroll-behavior: smooth }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden }
 a { color: var(--clay-ink) }
-.wrap { max-width: 1020px; margin: 0 auto; padding: 0 max(18px, env(safe-area-inset-right, 0px)) 0 max(18px, env(safe-area-inset-left, 0px)) }
-nav { display: flex; align-items: center; gap: 18px; padding-block: 18px; font-size: 15px }
-nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: var(--ink); text-decoration: none; margin-right: auto }
-nav .brand img { width: 34px; height: 34px }
-nav a { color: var(--ink2); text-decoration: none; font-weight: 600 }
+img { display: block; max-width: 100%; height: auto }
+:focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; border-radius: 6px }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px }
+h1, h2, h3 { font-family: Nunito, Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; margin: 0 }
+h1 { font-size: clamp(38px, 6.6vw, 68px); line-height: 1.04 }
+h2 { font-size: clamp(28px, 3.8vw, 42px); line-height: 1.12 }
+h3 { font-size: 19px; letter-spacing: -.01em; line-height: 1.3 }
+p { margin: 0 }
+nav { display: flex; align-items: center; gap: 26px; padding-block: 20px; font-size: 15.5px }
+nav .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font: 800 19px Nunito, sans-serif; color: var(--ink) }
+nav .brand img { width: 34px }
+nav a { color: var(--ink2); text-decoration: none; font-weight: 500 }
 nav a:hover { color: var(--clay-ink) }
-.hero { text-align: center; padding: 34px 0 18px }
-.hero h1 { font-size: clamp(34px, 6.4vw, 60px); line-height: 1.08; margin: 0 0 14px; letter-spacing: -.02em; text-wrap: balance }
-.hero h1 em { font-style: normal; color: var(--honey-ink) }
-.hero p.lead { max-width: 660px; margin: 0 auto 26px; color: var(--ink2); font-size: clamp(17px, 2.2vw, 20px); text-wrap: balance }
-.cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center }
-.btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 999px; font-weight: 700; font-size: 16.5px; text-decoration: none; border: 1.5px solid transparent; transition: transform .12s, box-shadow .12s }
-.btn:hover { transform: translateY(-2px) }
-.btn.primary { background: var(--clay); color: #fff; box-shadow: 0 8px 20px rgba(217, 119, 87, .35) }
-.btn.ghost { background: var(--card); color: var(--ink); border-color: var(--line) }
-.sub { margin-top: 12px; font-size: 14px; color: var(--mute) }
-.sub a { color: var(--mute) }
-.hive { display: flex; flex-wrap: wrap; justify-content: center; max-width: 900px; margin: 26px auto 4px }
-.hive figure { flex: 0 0 14.28%; margin: 0; padding: 0 2px 10px; display: flex; flex-direction: column; align-items: center }
-.hive img, .hive svg { display: block; width: 100%; max-width: 118px; height: auto; aspect-ratio: 1 }
-.hive svg .st { display: none }
-.hive b { font-size: 15px; color: var(--honey-ink); line-height: 1.3 }
-.hive span { font-size: 12px; color: var(--mute); line-height: 1.35; text-wrap: balance }
-.note { color: var(--ink2); margin: 0; max-width: 700px } .note.small { font-size: 15px; color: var(--mute); margin-top: 14px }
-.skins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 22px }
-.skin { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px 18px }
-.skin .faces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-bottom: 8px }
-.skin img { display: block; width: 100%; height: auto; aspect-ratio: 1 }
-.skin b { display: block; font-size: 17px; margin-bottom: 2px }
-.skin b small { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--honey-ink); background: var(--honey-soft); border-radius: 999px; padding: 2px 9px; margin-left: 6px; vertical-align: 2px }
-.skin span { color: var(--ink2); font-size: 15.5px }
-@media (prefers-reduced-motion: reduce) { .hive svg .mv { display: none } .hive svg .st { display: inline } }
-.shot { display: block; width: 100%; border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--card) }
-section { padding: 46px 0 }
-h2 { font-size: clamp(25px, 3.6vw, 34px); line-height: 1.2; margin: 0 0 10px; letter-spacing: -.01em; text-wrap: balance }
-.eyebrow { font-size: 13.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--honey-ink); margin-bottom: 6px }
-.row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 34px; align-items: center }
-.row.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr) } .row.flip > :first-child { order: 2 }
-.row p { color: var(--ink2); margin: 0 0 10px }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 22px }
-.cell { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px }
-.cell b { display: block; font-size: 17px; margin-bottom: 4px }
-.cell span { color: var(--ink2); font-size: 15.5px }
-.cell i { font-style: normal; font-size: 24px; display: block; margin-bottom: 6px }
-.install { background: var(--honey-soft); border: 1px solid var(--line); border-radius: 20px; padding: 26px; text-align: center }
-.code { position: relative; margin: 12px auto 0; max-width: 760px; text-align: left; background: #2B241C; color: #F6EFE3; border-radius: 12px; padding: 13px 92px 13px 16px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; white-space: nowrap }
-.code button { position: absolute; right: 8px; top: 8px; border: 0; border-radius: 8px; padding: 6px 11px; font: 700 12.5px/1 inherit; font-family: inherit; background: #F0A93B; color: #2B241C; cursor: pointer }
-.label { font-size: 14px; color: var(--ink2); margin-top: 18px; font-weight: 700 }
-.engines { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px }
-.engines span { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 14.5px; font-weight: 600; color: var(--ink2) }
-footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 26px 0 40px; text-align: center; color: var(--mute); font-size: 14.5px }
-footer a { color: var(--ink2) }
-@media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
-@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr) } .row, .row.flip { grid-template-columns: minmax(0, 1fr); gap: 16px } .row.flip > :first-child { order: 0 } nav a.hide { display: none } .hive figure { flex-basis: 25% } .skins { grid-template-columns: minmax(0, 1fr) } section { padding: 32px 0 } }
+.hero { text-align: center; padding: 48px 0 0 }
+.hero > p { max-width: 640px; margin: 20px auto 30px; color: var(--ink2); font-size: clamp(17px, 2vw, 20px); text-wrap: pretty }
+.cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px }
+.btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--card); color: var(--ink) }
+.btn:hover { border-color: var(--mute) }
+.btn.main { background: var(--clay); border-color: var(--clay); color: #fff }
+.btn.main:hover { background: #A84A27; border-color: #A84A27 }
+.fine { margin-top: 14px; font-size: 14.5px; color: var(--mute) }
+.fine a { color: inherit }
+/* the bees stand on the window */
+.perch { display: flex; justify-content: center; gap: clamp(2px, 2.2vw, 30px); margin: 44px 0 -11px; position: relative; z-index: 1; pointer-events: none }
+.perch img { width: clamp(40px, 8.2vw, 92px); min-width: 0 }
+.window img { width: 100%; border-radius: 14px; box-shadow: var(--shadow) }
+.shot { width: 100%; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow) }
+section { padding: 92px 0 0 }
+.head { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 56px; align-items: end; margin-bottom: 36px }
+.lead { color: var(--ink2); text-wrap: pretty }
+.split { display: grid; grid-template-columns: 1fr 400px; gap: 40px 72px; align-items: center }
+.split .shot { max-width: 400px; justify-self: end }
+.points { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 20px }
+.points li { padding-left: 20px; border-left: 3px solid var(--honey); color: var(--ink2) }
+.points b { display: block; color: var(--ink) }
+.under { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px 40px; margin-top: 34px; color: var(--ink2); font-size: 16px }
+.under b { display: block; color: var(--ink) }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 56px }
+.pair .lead { margin: 12px 0 24px }
+.pair .frame { height: 300px; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow) }
+.pair .frame img { width: 100%; height: 100%; object-fit: cover; object-position: left top }
+/* the honeycomb: rows of N and N - 1 cells, the shorter ones pushed in by half a cell */
+.comb { margin-top: 92px; padding: 84px 0 76px; background: var(--band); border-block: 1px solid var(--line); text-align: center }
+.comb .lead { max-width: 560px; margin: 16px auto 0 }
+.cells { display: grid; grid-template-columns: repeat(24, 1fr); max-width: 1240px; margin: 44px auto 0; padding: 0 16px 2.4% }
+.cells span { grid-column: span 2; display: grid; place-items: center; aspect-ratio: 1 / 1.1547; margin: 0 4% -25%; clip-path: polygon(0 25%, 0 75%, 50% 100%, 100% 75%, 100% 25%, 50% 0); background: var(--cell) }
+.cells span:hover { background: var(--honey) }
+.cells span:nth-child(23n + 13) { grid-column: 2 / span 2 }
+.cells img { width: 78% }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px 48px; margin-top: 34px }
+.facts p { color: var(--ink2); margin-top: 6px; font-size: 16px }
+.get { margin-top: 96px; padding: 56px 24px; border-radius: 22px; background: var(--band); border: 1px solid var(--line); text-align: center }
+.code { display: flex; align-items: center; gap: 14px; max-width: 800px; margin: 14px auto 0; padding: 10px 10px 10px 18px; border-radius: 12px; background: var(--code); color: #F4F0E7; text-align: left }
+.code span { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.code button { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--honey); color: #2F2D29; font: 600 14px Inter, sans-serif; cursor: pointer }
+footer { margin-top: 72px; padding: 28px 0 48px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 15px; color: var(--mute) }
+footer a { color: var(--ink2); text-decoration: none }
+footer a:hover { color: var(--clay-ink) }
+footer span { margin-right: auto }
+@media (min-width: 601px) and (max-width: 960px) {
+  .cells { grid-template-columns: repeat(16, 1fr) }
+  .cells span:nth-child(23n + 13) { grid-column: span 2 }
+  .cells span:nth-child(15n + 9) { grid-column: 2 / span 2 }
+}
+@media (max-width: 600px) {
+  .cells { grid-template-columns: repeat(10, 1fr) }
+  .cells span:nth-child(23n + 13) { grid-column: span 2 }
+  .cells span:nth-child(9n + 6) { grid-column: 2 / span 2 }
+}
+@media (max-width: 860px) {
+  .head, .split, .pair { grid-template-columns: minmax(0, 1fr) }
+  .head { gap: 14px; margin-bottom: 26px }
+  .split .shot { justify-self: center }
+  .pair .frame { height: auto; max-width: 520px }
+  .pair .frame img { height: auto }
+  .under, .facts { grid-template-columns: minmax(0, 1fr); gap: 22px }
+  section { padding-top: 68px }
+  .comb, .get { margin-top: 68px }
+  nav { gap: 18px }
+  nav .opt { display: none }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav>
-    <a class="brand" href="./"><img src="icon.png" alt="">Agent Hive</a>
-    <a class="hide" href="#features">Features</a>
-    <a class="hide" href="#skins">Skins</a>
-    <a class="hide" href="#install">Install</a>
+    <a class="brand" href="./"><img src="icon.png" alt="" width="34" height="34">Agent Hive</a>
+    <a class="opt" href="#teams">Features</a>
+    <a class="opt" href="#bees">Bees</a>
+    <a class="opt" href="#install">Install</a>
+    <a href="https://github.com/ericwang915/agent-hive/blob/main/README.zh-CN.md">中文</a>
     <a href="https://github.com/ericwang915/agent-hive">GitHub</a>
   </nav>
 
   <header class="hero">
-    <h1>One Queen. Many bees.<br><em>Your coding agents, working as a hive.</em></h1>
-    <p class="lead">A free, open-source Mac app that turns Claude Code, Codex, Gemini CLI and Cursor Agent into a small, friendly team you can watch, schedule and steer.</p>
+    <h1>Your coding agents,<br>working as a hive</h1>
+    <p>Run Claude Code, Codex, Gemini CLI, Cursor Agent and others side by side. They hand work to each other, check it, and keep going while you are away.</p>
     <div class="cta">
-      <a class="btn primary" id="dl" href="https://github.com/ericwang915/agent-hive/releases/latest">⬇ Download for Mac</a>
-      <a class="btn ghost" href="https://github.com/ericwang915/agent-hive">⭐ Star on GitHub</a>
+      <a class="btn main" id="dl" href="https://github.com/ericwang915/agent-hive/releases/latest">Download for Mac</a>
+      <a class="btn" href="https://github.com/ericwang915/agent-hive">Star on GitHub</a>
     </div>
-    <div class="sub">macOS 12 or later · <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg">Apple silicon</a> · <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg">Intel</a> · signed and notarized by Apple · MIT licensed</div>
-    <div class="hive" role="img" aria-label="Seven sticker bees in a row: Queen with a crown, then Hazel, Buzz, Mochi, Puff, Nori and a sleeping Olive, each with a line about its job">
-      <figure><svg viewBox="-5 -7.6 50 50" aria-hidden="true"><image class="mv" href="skins/bee/5/a-idle.webp" x="-5" y="-7.6" width="50" height="50"/><image class="st" href="skins/bee/5/happy.webp" x="-5" y="-7.6" width="50" height="50"/><path transform="translate(20 1.5) scale(.7) translate(-20 -12.5)" d="M13.5 12.5l-1.2-6.2 4.3 3 3.4-4.6 3.4 4.6 4.3-3-1.2 6.2z" fill="#F0A93B" stroke="#B9741A" stroke-width="1.2" stroke-linejoin="round"/></svg><b>Queen</b><span>hands out the work</span></figure>
-      <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/bee/0/happy.webp"><img src="skins/bee/0/a-run.webp" alt="" width="160" height="160"></picture><b>Hazel</b><span>writes the code</span></figure>
-      <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/bee/1/happy.webp"><img src="skins/bee/1/a-run.webp" alt="" width="160" height="160"></picture><b>Buzz</b><span>reviews it</span></figure>
-      <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/bee/4/happy.webp"><img src="skins/bee/4/a-run.webp" alt="" width="160" height="160"></picture><b>Mochi</b><span>runs the tests</span></figure>
-      <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/bee/3/happy.webp"><img src="skins/bee/3/a-idle.webp" alt="" width="160" height="160"></picture><b>Puff</b><span>works at 9 every day</span></figure>
-      <figure><img src="skins/bee/2/love.webp" alt="" width="200" height="200"><b>Nori</b><span>made it to Master</span></figure>
-      <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/bee/7/sleep.webp"><img src="skins/bee/7/a-sleep.webp" alt="" width="160" height="160"></picture><b>Olive</b><span>asleep until needed</span></figure>
+    <div class="fine">Free and open source · macOS 12 or later · <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg">Apple silicon</a> or <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg">Intel</a> · signed and notarized by Apple</div>
+    <div class="perch" aria-hidden="true"><img src="skins/bee/q.webp" alt="" width="92" height="92"><img src="skins/bee/1.webp" alt="" width="92" height="92"><img src="skins/bee/3.webp" alt="" width="92" height="92"><img src="skins/bee/7.webp" alt="" width="92" height="92"><img src="skins/bee/6.webp" alt="" width="92" height="92"><img src="skins/bee/11.webp" alt="" width="92" height="92"><img src="skins/bee/9.webp" alt="" width="92" height="92"></div>
+    <div class="window"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/chat-dark.webp"><img src="shots/chat.webp" alt="Agent Hive's main window: the bees and their chats on the left, a chat with a bee called Hazel in the middle, and on the right its role, tasks and project" width="2000" height="1227"></picture></div>
+    <div class="under" style="text-align:left">
+      <div><b>Each agent is a bee</b>A coding CLI with a name, a role, a memory and a folder of its own.</div>
+      <div><b>As many chats as you need</b>They share what the bee knows. Queue messages while it works, or go back to an earlier one with the files as they were.</div>
+      <div><b>Your own logins</b>It uses the CLIs on your Mac, with the Claude, ChatGPT or other plan you already have.</div>
     </div>
   </header>
 
-  <img class="shot" src="relay.gif" alt="The honeycomb view while a relay team works: one bee writes, another reviews and sends it back, a third tests" loading="lazy">
+  <section id="teams">
+    <div class="head">
+      <h2>Drag one bee onto another, and you have a team</h2>
+      <p class="lead">Hazel writes on Claude Code, Buzz reviews on Codex and sends it back until it is right, Mochi tests with Gemini. Two bees can work in parallel, and a third merges what they made.</p>
+    </div>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-hive-dark.webp"><img class="shot" src="shots/web-hive.webp" alt="The honeycomb view: a squad of three with a review loop, and four bees on their own" width="1500" height="940" loading="lazy"></picture>
+  </section>
 
-  <section id="features">
-    <div class="row">
+  <section>
+    <div class="split">
       <div>
-        <div class="eyebrow">Squads</div>
-        <h2>Drag bees into a team</h2>
-        <p>Drag a bee onto the bee it should follow. Drop two on the same one and they work in parallel; drag a bee onto a second one and it waits for both and merges their work.</p>
-        <p>A reviewer can send its findings back to the writer until it approves, for at most three rounds.</p>
+        <h2>Tell Queen what you want</h2>
+        <ul class="points">
+          <li><b>She hands out the work</b>Queen picks the bees, waits for their results and sums them up. Only the bees she needs wake up.</li>
+          <li><b>Or you lead the group yourself</b>Mention a bee and it starts. Without a name, a small model picks who the message is for.</li>
+          <li><b>Bees help each other</b>One can ask another a question or hand a job over, never with more rights than it has itself.</li>
+        </ul>
       </div>
-      <img class="shot" src="drag.gif" alt="Four bees dragged into a squad, which then runs" loading="lazy">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-group-dark.webp"><img class="shot" src="shots/web-group.webp" alt="A group chat: Queen gives a review to Buzz and a question to Puff, both answer, and Queen sums it up" width="924" height="1788" loading="lazy"></picture>
     </div>
   </section>
 
   <section>
-    <div class="row flip">
-      <div>
-        <div class="eyebrow">Queen</div>
-        <h2>A lead agent instead of ten terminals</h2>
-        <p>Tell Queen what you want. She picks the bees, hands out the work, waits for the results and sums them up. She only wakes the bees she needs.</p>
-      </div>
-      <img class="shot" src="queen.gif" alt="Queen dispatches two bees from a group chat and reports back" loading="lazy">
+    <div class="head">
+      <h2>From an issue to a pull request</h2>
+      <p class="lead">Every piece of work can have a branch and a folder of its own. Write notes on the lines of a diff and send them to the bee at once. Commit, push and open the pull request; when a check fails, the bee gets the logs.</p>
     </div>
-  </section>
-
-  <section id="skins">
-    <div class="eyebrow">Skins</div>
-    <h2>Bees by default. Maids or butlers if you like.</h2>
-    <p class="note">Settings → Appearance changes who your agents are drawn as. Every bee keeps its own colour, has seven faces, and moves while it works, idles, sleeps or hits an error.</p>
-    <div class="skins">
-      <div class="skin">
-        <div class="faces" role="img" aria-label="Eight anime maids with pigtails, one hair colour per bee, with different faces"><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/maid/0/happy.webp"><img src="skins/maid/0/a-run.webp" alt="" width="160" height="160" loading="lazy"></picture><img src="skins/maid/1/grin.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/maid/2/wow.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/maid/3/love.webp" alt="" width="200" height="200" loading="lazy"><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/maid/4/happy.webp"><img src="skins/maid/4/a-idle.webp" alt="" width="160" height="160" loading="lazy"></picture><img src="skins/maid/5/happy.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/maid/6/flat.webp" alt="" width="200" height="200" loading="lazy"><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/maid/7/sleep.webp"><img src="skins/maid/7/a-sleep.webp" alt="" width="160" height="160" loading="lazy"></picture></div>
-        <b>Maid café</b><span>Anime maids, one hair colour per bee.</span>
-      </div>
-      <div class="skin">
-        <div class="faces" role="img" aria-label="Eight anime butlers in tailcoats, one hair colour per bee, with different faces"><picture><source media="(prefers-reduced-motion: reduce)" srcset="skins/butler/0/happy.webp"><img src="skins/butler/0/a-run.webp" alt="" width="160" height="160" loading="lazy"></picture><img src="skins/butler/1/grin.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/2/wow.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/3/love.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/4/happy.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/5/happy.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/6/flat.webp" alt="" width="200" height="200" loading="lazy"><img src="skins/butler/7/sleep.webp" alt="" width="200" height="200" loading="lazy"></div>
-        <b>Butler <small>install</small></b><span>Anime butlers in tailcoats. One click in More skins.</span>
-      </div>
-    </div>
-    <p class="note small">Honey bee, Maid café and the classic bee Agent Hive started with come with the app. Other skins are downloaded only when you install them, and more are on the way.</p>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-changes-dark.webp"><img class="shot" src="shots/web-changes.webp" alt="The Changes tab: a diff in the middle, the changed files and the commit box on the right" width="1500" height="968" loading="lazy"></picture>
   </section>
 
   <section>
-    <div class="eyebrow">And more</div>
-    <h2>Everything a hive needs</h2>
-    <div class="grid">
-      <div class="cell"><i>🐝</i><b>Any agent, mixed</b><span>Claude Code writes, Codex reviews, Gemini tests. Any CLI that takes a prompt can be a bee.</span></div>
-      <div class="cell"><i>🌙</i><b>Works while you are away</b><span>Schedules and event triggers, catch-up after sleep, and a daily budget for automatic runs.</span></div>
-      <div class="cell"><i>🔁</i><b>Review in the flow</b><span>Review loops across engines, and a diff view with commit, push and pull request for every bee.</span></div>
-      <div class="cell"><i>🍯</i><b>Fewer tokens</b><span>Sessions are compacted before they get expensive. About 30% less context per round in a measured task.</span></div>
-      <div class="cell"><i>🧠</i><b>It remembers</b><span>Overnight, two helper bees turn the day's conversations into memory and reusable skills.</span></div>
-      <div class="cell"><i>🔒</i><b>Yours alone</b><span>No API keys, no account, no server, no telemetry. It uses the CLIs and logins you already have.</span></div>
+    <div class="head">
+      <h2>A browser you both can see</h2>
+      <p class="lead">A bee opens pages, clicks and fills in forms beside its chat, and reads the errors a page logs, so it can try what it built. It asks before it pays, sends or deletes, and hands you the browser to sign in.</p>
     </div>
-    <div class="engines"><span>Claude Code</span><span>Codex</span><span>Gemini CLI</span><span>Cursor Agent</span><span>Antigravity</span><span>DeepSeek Harness</span><span>any CLI</span></div>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-browser-dark.webp"><img class="shot" src="shots/web-browser.webp" alt="Hazel's chat, with the shop's orders page open in the browser beside it" width="1500" height="1216" loading="lazy"></picture>
   </section>
 
-  <section id="install">
-    <div class="install">
-      <div class="eyebrow">Install</div>
-      <h2>Up and buzzing in a minute</h2>
-      <div class="label">One line in Terminal</div>
-      <div class="code"><span>curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install.sh | bash</span><button type="button">Copy</button></div>
-      <div class="label">Or with Homebrew</div>
-      <div class="code"><span>brew install --cask ericwang915/tap/agent-hive</span><button type="button">Copy</button></div>
-      <div class="sub" style="margin-top:18px">Or download the <a href="https://github.com/ericwang915/agent-hive/releases/latest">.dmg</a>. You need at least one agent CLI installed, such as <code>claude</code>, <code>codex</code> or <code>gemini</code>.</div>
+  <section>
+    <div class="pair">
+      <div>
+        <h2>Work that goes on without you</h2>
+        <p class="lead">At a time, on new commits, on a pull request or a failed check, or when another bee is done. A run with nothing to report stays quiet, and a daily budget holds it all in.</p>
+        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-autos-dark.webp"><img src="shots/web-autos.webp" alt="The Automations page: a daily summary of the mail, and a review for each new pull request" width="1286" height="864" loading="lazy"></picture></div>
+      </div>
+      <div>
+        <h2>Say it once, and it is remembered</h2>
+        <p class="lead">A bee writes down what you tell it, with an Undo beside it. Overnight, two helper bees turn the day's chats into memory and skills. All of it is files you can read and change.</p>
+        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-memory-dark.webp"><img src="shots/web-memory.webp" alt="What Hazel has learned: exports hold what the page shows, amounts in full units, run the tests first" width="788" height="666" loading="lazy"></picture></div>
+      </div>
     </div>
   </section>
+</div>
+
+<div class="comb" id="bees">
+  <div class="wrap">
+    <h2>No two agents look alike</h2>
+    <p class="lead">27 kinds of bees, 26 maids and 26 butlers come with the app. Each new agent gets one that nobody else has.</p>
+  </div>
+  <div class="cells" role="img" aria-label="All 79 characters in a honeycomb: bees from the honey bee to the squash bee, then the maids, then the butlers">
+    <span title="Honey bee"><img src="skins/bee/0.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Bumblebee"><img src="skins/bee/1.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Carpenter bee"><img src="skins/bee/2.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Orchid bee"><img src="skins/bee/3.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Blue-banded bee"><img src="skins/bee/4.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Leafcutter bee"><img src="skins/bee/5.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Mason bee"><img src="skins/bee/6.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Red-tailed bumblebee"><img src="skins/bee/7.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Teddy bear bee"><img src="skins/bee/8.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Neon cuckoo bee"><img src="skins/bee/9.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Sweat bee"><img src="skins/bee/10.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Ashy mining bee"><img src="skins/bee/11.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Drone"><img src="skins/bee/12.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Stingless bee"><img src="skins/bee/13.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Giant hornet"><img src="skins/bee/14.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Yellowjacket"><img src="skins/bee/15.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Long-horned bee"><img src="skins/bee/16.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Blossom bee"><img src="skins/bee/17.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Snow bee"><img src="skins/bee/18.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Night bee"><img src="skins/bee/19.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Wool carder bee"><img src="skins/bee/20.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Wallace's giant bee"><img src="skins/bee/21.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Jewel wasp"><img src="skins/bee/22.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Hoverfly"><img src="skins/bee/23.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Sunflower bee"><img src="skins/bee/24.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Masked bee"><img src="skins/bee/25.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Squash bee"><img src="skins/bee/26.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Classic maid"><img src="skins/maid/0.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Victorian maid"><img src="skins/maid/1.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="French maid"><img src="skins/maid/2.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Kimono maid"><img src="skins/maid/3.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Qipao maid"><img src="skins/maid/4.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Cat maid"><img src="skins/maid/5.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Bunny maid"><img src="skins/maid/6.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Gothic maid"><img src="skins/maid/7.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Café maid"><img src="skins/maid/8.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Steampunk maid"><img src="skins/maid/9.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Sailor maid"><img src="skins/maid/10.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Robot maid"><img src="skins/maid/11.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Fox shrine maid"><img src="skins/maid/12.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Knight maid"><img src="skins/maid/13.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Elf maid"><img src="skins/maid/14.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Baker maid"><img src="skins/maid/15.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Witch maid"><img src="skins/maid/16.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Dragon maid"><img src="skins/maid/17.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Angel maid"><img src="skins/maid/18.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Snow maid"><img src="skins/maid/19.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Flower maid"><img src="skins/maid/20.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Highland maid"><img src="skins/maid/21.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Flamenco maid"><img src="skins/maid/22.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Hanbok maid"><img src="skins/maid/23.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Sari maid"><img src="skins/maid/24.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Panda maid"><img src="skins/maid/25.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Classic butler"><img src="skins/butler/0.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Old steward"><img src="skins/butler/1.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Prince butler"><img src="skins/butler/2.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Samurai butler"><img src="skins/butler/3.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Changshan butler"><img src="skins/butler/4.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Fox butler"><img src="skins/butler/5.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Wolf butler"><img src="skins/butler/6.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Barista"><img src="skins/butler/7.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Bellhop"><img src="skins/butler/8.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Magician"><img src="skins/butler/9.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Steampunk butler"><img src="skins/butler/10.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Robot butler"><img src="skins/butler/11.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Vampire butler"><img src="skins/butler/12.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Chef"><img src="skins/butler/13.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Royal guard"><img src="skins/butler/14.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Gardener"><img src="skins/butler/15.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Detective"><img src="skins/butler/16.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Pirate"><img src="skins/butler/17.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Ship captain"><img src="skins/butler/18.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Wizard"><img src="skins/butler/19.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Highlander"><img src="skins/butler/20.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Cowboy"><img src="skins/butler/21.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Dragon butler"><img src="skins/butler/22.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Bear butler"><img src="skins/butler/23.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Sherwani butler"><img src="skins/butler/24.webp" alt="" width="92" height="92" loading="lazy"></span>
+    <span title="Hanbok butler"><img src="skins/butler/25.webp" alt="" width="92" height="92" loading="lazy"></span>
+  </div>
+</div>
+
+<div class="wrap">
+  <section>
+    <h2>Yours alone</h2>
+    <div class="facts">
+      <div><h3>No account, no server</h3><p>No telemetry either. On its own the app only asks GitHub for new releases. Each CLI talks to its own provider, as it does in your terminal.</p></div>
+      <div><h3>You set the limits</h3><p>Plan only, ask every time, edit freely, or allow all: for each bee, and at any time from its chat.</p></div>
+      <div><h3>Any agent</h3><p>Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity, DeepSeek Harness, Grok CLI, or any command that takes a prompt.</p></div>
+    </div>
+  </section>
+
+  <div class="get" id="install">
+    <h2>Install it</h2>
+    <p class="fine">In Terminal</p>
+    <div class="code"><span>curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install.sh | bash</span><button type="button">Copy</button></div>
+    <p class="fine">With Homebrew</p>
+    <div class="code"><span>brew install --cask ericwang915/tap/agent-hive</span><button type="button">Copy</button></div>
+    <p class="fine" style="margin-top:22px">You need at least one agent CLI, such as <code>claude</code>, <code>codex</code> or <code>gemini</code>. There is a <a href="https://github.com/ericwang915/agent-hive/releases/latest">disk image</a> too.</p>
+  </div>
 
   <footer>
-    Made with 🍯 · <a href="https://github.com/ericwang915/agent-hive">GitHub</a> · <a href="https://github.com/ericwang915/agent-hive/blob/main/README.zh-CN.md">中文</a> · <a href="https://github.com/ericwang915/agent-hive/releases">Releases</a> · <a href="https://github.com/ericwang915/agent-hive/issues">Issues</a> · MIT license
-    <div style="margin-top:6px">If the bees made you smile, a ⭐ helps other people find the hive.</div>
+    <span>Agent Hive, MIT license</span>
+    <a href="https://github.com/ericwang915/agent-hive">GitHub</a>
+    <a href="https://github.com/ericwang915/agent-hive/releases">Releases</a>
+    <a href="https://github.com/ericwang915/agent-hive/issues">Issues</a>
+    <a href="https://github.com/ericwang915/agent-hive/blob/main/README.zh-CN.md">中文说明</a>
   </footer>
 </div>
 <script>
-// Point the download button at the right disk image where the browser tells us the chip
+// The disk image for this Mac's chip, where the browser tells which one it is
 (async () => {
   try {
-    const d = navigator.userAgentData && await navigator.userAgentData.getHighEntropyValues(['architecture'])
-    if (d && navigator.userAgentData.platform === 'macOS') document.getElementById('dl').href = 'https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-' + (d.architecture === 'arm' ? 'arm64' : 'x64') + '.dmg'
+    const u = navigator.userAgentData, d = u && u.platform === 'macOS' && await u.getHighEntropyValues(['architecture'])
+    if (d) document.getElementById('dl').href = 'https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-' + (d.architecture === 'arm' ? 'arm64' : 'x64') + '.dmg'
   } catch {}
 })()
 document.querySelectorAll('.code button').forEach(b => b.addEventListener('click', async () => {
   const t = b.previousElementSibling
-  try { await navigator.clipboard.writeText(t.textContent); b.textContent = 'Copied' } catch { const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected' }
+  try { await navigator.clipboard.writeText(t.textContent); b.textContent = 'Copied' } catch { getSelection().selectAllChildren(t); b.textContent = 'Selected' }
   setTimeout(() => { b.textContent = 'Copy' }, 1600)
 }))
 </script>
