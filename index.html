@@ -15,11 +15,15 @@
   <nav id="rail"></nav>
   <aside id="side">
     <div id="nav"></div>
+    <div class="side-h" id="side-queen-h"></div>
+    <div id="side-queen"></div>
     <div id="side-a">
       <div class="side-h" id="side-chats-h"></div>
       <div id="side-q" hidden><input type="search" id="side-qi" placeholder="Filter" spellcheck="false"></div>
       <div id="side-chats"></div>
       <div id="side-out" hidden>No folder</div>
+      <div class="side-h" id="side-rooms-h"></div>
+      <div id="side-rooms"></div>
     </div>
     <div id="side-split" title="Drag to resize, double-click to reset"></div>
     <div id="side-b">
@@ -39,6 +43,7 @@
     <section class="view" id="v-files" hidden></section>
     <section class="view" id="v-skills" hidden></section>
     <section class="view" id="v-memory" hidden></section>
+    <section class="view" id="v-wiki" hidden></section>
     <section class="view" id="v-settings" hidden></section>
     <section class="view" id="v-project" hidden></section>
     <section id="v-bee" hidden><div id="bee-mid"><div id="bee-strip"></div><div id="bee-chat"><div id="split-head" hidden></div></div></div><aside id="bee-panel"><div class="grip" id="panel-grip" title="Drag to resize"></div><div id="bee-tabs"></div><div id="bee-top"></div><div id="bee-body"></div></aside></section>
@@ -46,6 +51,7 @@
   <aside id="room" hidden></aside>
 </div>
 <footer id="bar"></footer>
+<div id="use-pop" hidden></div>
 <dialog id="hatch"><form method="dialog" id="hatch-form"></form></dialog>
 <dialog id="group"><form method="dialog" id="group-form"></form></dialog>
 <dialog id="editor"></dialog>
@@ -60,6 +66,9 @@
 <script src="sidebar.js"></script>
 <script src="pages.js"></script>
 <script src="newbee.js"></script>
+<script src="room.js"></script>
+<script src="graph.js"></script>
+<script src="wikis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

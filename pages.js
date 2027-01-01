@@ -10,7 +10,7 @@ const beeOptions = (sel, none) => (none ? `<option value="">${none}</option>` : 
 let actView = 'all'
 const feedOf = () => (S.feed || []).filter(f => f.kind !== 'approve' && f.kind !== 'ask')      // those show as cards for as long as they are open
 const unread = () => feedOf().filter(f => !f.read && f.n)
-const waiters = () => S.agents.flatMap(allOf).filter(chatWaits)
+const waiters = () => everyBee().flatMap(allOf).filter(chatWaits)
 const roomAsks = () => R.rooms.filter(r => (r.asks || []).length)
 const needYou = () => waiters().length + roomAsks().length
 const KIND = { done: 'check', error: 'x', limit: 'clock', budget: 'clock', relay: 'branch', idea: 'bulb', auto: 'calendar', level: 'crown', warn: 'ask', info: 'hive' }
@@ -36,6 +36,7 @@ function openFeed(el) {
   if (id === 'hive') show('settings')
   else if (id.startsWith('room:')) openRoom(id.slice(5), true)
   else if (night) show(night.view)
+  else if (S.keeper && id === S.keeper.id && !f.chat) show('wiki')
   else if (f.kind === 'idea' && byId(id)) { beeTab = 'home'; openBee(id) }
   else if (f.chat && chatById(f.chat)) openBee(f.chat)
   else if (byId(id)) openBee(id)
@@ -46,12 +47,17 @@ function openFeed(el) {
 let autoOpen = ''
 const RUN_ST = { running: ['run', 'Running'], done: ['ok', 'Done'], quiet: ['', 'Nothing to report'], error: ['bad', 'Failed'], stopped: ['', 'Stopped'], skipped: ['', 'Skipped'], missed: ['', 'Missed'] }
 const runChip = r => { const s = RUN_ST[r.st] || ['', r.st]; return `<span class="runst ${s[0]}">${r.st === 'running' ? '<span class="spin"></span>' : ''}${s[1]}</span>` }
-const IDEAS_AUTO = [
-  ['Morning summary', 'Look at what changed in this project since yesterday (commits, open pull requests, failing checks) and write me a summary of at most ten lines. If nothing changed, there is nothing to report.', { mode: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' }],
-  ['Check the dependencies', 'Check the dependencies of this project for known security problems and for versions far behind. List only what matters and what you would do about it. Do not change anything.', { mode: 'weekly', days: [1], time: '10:00' }],
-  ['Review new pull requests', 'A pull request was opened. Read its diff, look for bugs and missing tests, and tell me what you found, the serious things first.', { mode: 'event', event: { type: 'github', what: ['pr'], branch: '', remote: false, ids: [], on: 'done', cooldown: 5 } }],
-  ['Keep the README true', 'Compare the README with the code. Where it is wrong or misses something that a new user needs, correct it. If it is fine, there is nothing to report.', { mode: 'weekly', days: [5], time: '16:00' }],
+const IDEAS_AUTO = [          // name, what it does in a few words, icon, colour, prompt, when
+  ['Morning summary', 'What changed since yesterday, in ten lines at most', 'coffee', '#D99A1C',
+    'Look at what changed in this project since yesterday (commits, open pull requests, failing checks) and write me a summary of at most ten lines. If nothing changed, there is nothing to report.', { mode: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' }],
+  ['Review new pull requests', 'Reads the changes and tells you about bugs and missing tests', 'pr', '#8B6FD1',
+    'A pull request was opened. Read its diff, look for bugs and missing tests, and tell me what you found, the serious things first.', { mode: 'event', event: { type: 'github', what: ['pr'], branch: '', remote: false, ids: [], on: 'done', cooldown: 5 } }],
+  ['Check the dependencies', 'Known security problems and versions far behind. Changes nothing', 'shield', '#34A853',
+    'Check the dependencies of this project for known security problems and for versions far behind. List only what matters and what you would do about it. Do not change anything.', { mode: 'weekly', days: [1], time: '10:00' }],
+  ['Keep the README true', 'Corrects what no longer matches the code', 'book', '#D97757',
+    'Compare the README with the code. Where it is wrong or misses something that a new user needs, correct it. If it is fine, there is nothing to report.', { mode: 'weekly', days: [5], time: '16:00' }],
 ]
+const ideaAutoHtml = ([name, what, icon, color, , sched], i) => `<button class="au-i" data-act="auto-idea" data-i="${i}" ${S.agents.length ? '' : 'disabled'} title="Opens it filled in, so you can change it first"><span class="t" style="--c:${color}">${ICON[icon]}</span><span class="grow"><b class="ell">${esc(name)}</b><span class="sub ell">${esc(what)}</span></span><span class="w">${sched.mode === 'event' ? 'When one is opened' : esc(schedText(sched))}</span>${ICON.plus}</button>`
 function autoRowHtml(x) {
   const a = byId(x.bee), last = (x.runs || [])[0], d = x.on ? nextRun(x.schedule) : null, open = autoOpen === x.id
   return `<div class="au${open ? ' open' : ''}${x.on ? '' : ' off'}"><div class="au-h"><label class="sw" title="${x.on ? 'On' : 'Paused'}"><input type="checkbox" data-auto-on="${x.id}" ${x.on ? 'checked' : ''}><i></i></label>
@@ -66,9 +72,10 @@ function renderAutos() {
   if (view !== 'autos') return
   const list = [...(S.autos || [])].filter(x => byId(x.bee)), own = S.agents.filter(scheduled), at = x => { const d = x.on ? nextRun(x.schedule) : null; return d ? +d : x.on ? 8e15 : 9e15 }
   list.sort((x, y) => at(x) - at(y))
+  const ideas = IDEAS_AUTO.map((x, i) => (list.some(y => y.label === x[0]) ? '' : ideaAutoHtml(x, i))).join('')          // one that is on the list already is not offered again
   setHtml($('#v-autos'), `<div class="page-head"><div class="grow"><h1 class="round">Automations</h1><div class="sub">What the bees do on their own: at a time, or when something happens. You can also ask a bee in its chat to set one up.</div></div><button class="btn primary" data-act="auto-new" ${S.agents.length ? '' : 'disabled'}>${ICON.plus}New</button></div>
     ${list.length || own.length ? `<div class="aus">${list.map(autoRowHtml).join('')}${own.map(ownRowHtml).join('')}</div>` : ''}
-    <h2 class="ph2 round" style="margin-top:26px">${list.length || own.length ? 'More to start from' : 'Start from one of these'}</h2><div class="starters">${IDEAS_AUTO.map((x, i) => `<button data-act="auto-idea" data-i="${i}" ${S.agents.length ? '' : 'disabled'}><b>${esc(x[0])}</b><span>${esc(x[2].mode === 'event' ? 'When a pull request is opened' : schedText(x[2]))}</span></button>`).join('')}</div>`)
+    ${ideas ? `<h2 class="au-cap">${list.length || own.length ? 'More to start from' : 'Start from one of these'}</h2><div class="aus">${ideas}</div>` : ''}`)
 }
 // The form's copy of a schedule: every field filled, so switching between the modes loses nothing
 const EV0 = { type: 'commit', branch: '', remote: false, what: ['pr'], ids: [], on: 'done', cooldown: 5 }
@@ -215,7 +222,7 @@ const PAGE_ACT = {
   'feed-read': () => call('feedRead', 'all', true),
   'feed-clear': () => call('feedClear'),
   'auto-new': el => openAuto({ bee: el.dataset.id }),
-  'auto-idea': el => { const [label, prompt, schedule] = IDEAS_AUTO[+el.dataset.i]; openAuto({ label, prompt, schedule }) },
+  'auto-idea': el => { const [label, , , , prompt, schedule] = IDEAS_AUTO[+el.dataset.i]; openAuto({ label, prompt, schedule }) },
   'auto-open': el => { autoOpen = el.dataset.id; show('autos') },
   'auto-fold': el => { autoOpen = autoOpen === el.dataset.id ? '' : el.dataset.id; renderAutos() },
   'auto-run': el => call('autoSet', el.dataset.id, 'run'),

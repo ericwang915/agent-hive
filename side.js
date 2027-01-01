@@ -52,6 +52,7 @@
       n.sort = 'manual'; n.order = shown.list.map(x => x.key)
       for (const x of n.folders) { const s = seen.get(x.id) || []; x.keys = [...s, ...x.keys.filter(k => !s.includes(k))] }
     } else if (n.sort === 'manual' && shown) n.order = shown.list.map(x => x.key)
+    n.order = [...n.order, ...l.order.filter(k => !n.order.includes(k))]          // shown is one list of the sidebar: the places in the other one stay
     for (const x of n.folders) x.keys = x.keys.filter(k => k !== key)
     n.order = n.order.filter(k => k !== key); n.pins = n.pins.filter(k => k !== key)
     const list = f ? n.folders.find(x => x.id === f.id).keys : n.order, i = to.by ? list.indexOf(to.by) : -1

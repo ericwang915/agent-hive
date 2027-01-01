@@ -7,10 +7,10 @@ if (EMBED) document.documentElement.classList.add('embed')
 document.documentElement.classList.add('on-chat')
 let S = { engines: [], home: '', agents: [] }, A = null, tab = 'chat', atts = [], changesData = null, changesLoading = false
 const el = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html != null) d.innerHTML = html; return d }
-const eng = () => S.engines.find(e => e.id === A.engine) || { label: A.engine, models: [], template: null }
+const eng = () => S.engines.find(e => e.id === A.engine) || { id: A.engine, label: A.engine, models: [], template: null }
 const act = (name, text, opts) => call('action', ID, name, text, opts)
 const hmTime = t => hmOf(new Date(t))
-const find1 = id => S.agents.find(a => a.id === id) || (S.chats || []).find(c => c.id === id)      // this page shows a bee's Home Chat, or one of its other chats
+const find1 = id => S.agents.find(a => a.id === id) || (S.keeper && S.keeper.id === id ? S.keeper : null) || (S.chats || []).find(c => c.id === id)      // this page shows a bee's Home Chat, or one of its other chats
 const beeId1 = () => A.bee || A.id
 const baseDir = () => A.sessionCwd || A.workspace
 const isLead = () => Team.isLead(S.agents, A)
@@ -131,75 +131,17 @@ function editDiff(name, i) {
   return h ? `<div class="diff tdiff">${h}</div>` : ''
 }
 
-// ───────── Steps in grey ─────────
-// What a tool did, in words: [icon, while it goes on, once it is done, what several of them are counted as]
-const DOING = {
-  Bash: ['terminal', 'Running', 'Ran', 'command'], Read: ['doc', 'Reading', 'Read', 'file'], Write: ['edit', 'Writing', 'Wrote', 'edit'], Edit: ['edit', 'Editing', 'Edited', 'edit'], MultiEdit: ['edit', 'Editing', 'Edited', 'edit'], NotebookEdit: ['edit', 'Editing', 'Edited', 'edit'],
-  Grep: ['search', 'Searching for', 'Searched for', 'search'], Glob: ['search', 'Looking for', 'Looked for', 'search'], ToolSearch: ['search', 'Looking for a tool', 'Looked for a tool', 'search'], WebSearch: ['globe', 'Searching the web for', 'Searched the web for', 'search'], WebFetch: ['globe', 'Reading', 'Read', 'page'],
-  Task: ['users', 'Sub-agent at work:', 'Sub-agent:', 'sub-agent'], Agent: ['users', 'Sub-agent at work:', 'Sub-agent:', 'sub-agent'], Skill: ['book', 'Using the skill', 'Used the skill', 'skill'],
-  TodoWrite: ['checks', 'Updating its steps', 'Updated its steps', ''], TaskCreate: ['checks', 'Adding a step:', 'Added a step:', ''], TaskUpdate: ['checks', 'Updating its steps', 'Updated its steps', ''],
-}
-const COUNTS = { command: ['Ran', 'command'], file: ['read', 'file'], edit: ['edited', 'file'], search: ['searched', 'time'], page: ['read', 'page'], 'sub-agent': ['used', 'sub-agent'], skill: ['used', 'skill'], tool: ['used', 'tool'] }
-function doing(e) {
-  const i = e.input && typeof e.input === 'object' ? e.input : {}, d = DOING[e.name], first = String(e.desc || '').split('\n')[0].slice(0, 300), mcp = /^mcp__(.+)__(.+?)$/.exec(e.name || '')
-  if (mcp) return { icon: 'blocks', now: 'Using', did: 'Used', kind: 'tool', what: `${mcp[2].replace(/_+/g, ' ')}`, more: mcp[1].replace(/^claude_ai_/, '').replace(/_+/g, ' ') }
-  if (!d) return { icon: 'blocks', now: `${e.name}`, did: `${e.name}`, kind: 'tool', what: first }
-  const path = i.file_path || i.notebook_path || (d[3] === 'file' && i.path), file = typeof path === 'string' && path
-  return { icon: d[0], now: d[1], did: d[2], kind: d[3], file, code: !file && !i.description && (e.name === 'Bash' || e.name === 'Grep' || e.name === 'Glob'),
-    what: /^(TodoWrite|TaskUpdate|ToolSearch)$/.test(e.name) ? '' : file ? baseOf(file) : e.name === 'Bash' && i.description ? String(i.description).slice(0, 200) : e.name === 'TaskCreate' ? String(i.subject || '') : e.name === 'Skill' ? String(i.skill || i.name || first) : /^(Task|Agent)$/.test(e.name) ? String(i.description || first).slice(0, 200) : first }
-}
-function toolNode(e) {
-  const w = doing(e), i = e.input && typeof e.input === 'object' ? e.input : {}, diff = editDiff(e.name, i), n = document.createElement('details')
-  const add = /p"/.test(diff) ? countLines(i, 'new') : 0, del = countLines(i, 'old')
-  n.className = 'tool wait'; n._w = w; n.dataset.tid = e.tid || ''; n.title = String(e.desc || '').slice(0, 1200)
-  n.innerHTML = `<summary>${ICON[w.icon] || ICON.blocks}<span class="ell"><span class="vb sweep">${esc(w.now)}</span>${w.what ? ` <b class="${w.code ? 'mono' : ''}">${esc(w.what)}</b>` : ''}${w.more ? ` · ${esc(w.more)}` : ''}</span>${diff ? `<span class="n"><i>+${add}</i> <u>−${del}</u></span>` : ''}${ICON.caretR}</summary>${e.name === 'Bash' && e.desc ? `<div class="out cmd">${esc(String(e.desc).slice(0, 4000))}</div>` : ''}${diff}`
-  if (w.file) n.querySelector('b').dataset.fp = w.file
-  n.classList.toggle('bare', n.children.length === 1)
-  return n
-}
-function countLines(i, k) {
-  const len = s => (typeof s === 'string' && s ? s.replace(/\n$/, '').split('\n').length : 0), key = k + '_string'
-  return Array.isArray(i.edits) ? i.edits.reduce((n, x) => n + len(x && x[key]), 0) : k === 'new' ? len(i.new_string != null ? i.new_string : i.content) : len(i.old_string)
-}
-// Steps that follow each other are one line: what is going on, or how much was done
-function putTool(node, sub) {
-  let g = tl.lastElementChild
-  if (!g || !g.matches('.runs') || g.classList.contains('sub') !== sub) { g = el('runs one' + (sub ? ' sub step' : ''), `<button class="sum"></button><div class="in1"></div>`); tl.appendChild(g) }
-  g.lastElementChild.appendChild(node); g.classList.toggle('one', g.lastElementChild.children.length === 1)
-  sumUp(g)
-}
-function sumUp(g) {
-  if (!g || g.classList.contains('one')) return
-  const all = [...g.lastElementChild.children], now = all.filter(n => n.classList.contains('wait')).pop(), sum = g.firstElementChild
-  let icon = 'blocks', html
-  if (now) { icon = now._w.icon; html = `<span class="ell sweep">${esc(now._w.now)} ${esc(now._w.what)}</span>` }
-  else {
-    const n = {}, files = {}
-    for (const x of all) { const k = x._w.kind; if (!k) continue; (files[k] = files[k] || new Set()).add(x._w.file || x._w.what); n[k] = (n[k] || 0) + 1 }
-    const parts = Object.keys(n).map(k => { const c = k === 'file' || k === 'edit' ? files[k].size : n[k], [v, w] = COUNTS[k]; return `${v.toLowerCase()} ${c} ${w}${c === 1 ? '' : 's'}` }), bad = all.filter(x => x.classList.contains('bad')).length, only = Object.keys(n)
-    icon = only.length === 1 ? all[0]._w.icon : 'checks'
-    html = `<span class="ell">${esc(((parts.join(', ') || 'updated its steps') + (bad ? ` · ${bad} failed` : '')).replace(/^./, c => c.toUpperCase()))}</span>`
-  }
-  html = ICON[icon] + html + ICON.caretR
-  if (sum._h !== html) { sum._h = html; sum.innerHTML = html }
-}
-function toolDone(t, text) {
-  if (!t.classList.contains('wait')) return
-  t.classList.remove('wait')
-  const vb = t.querySelector('.vb'); vb.classList.remove('sweep'); vb.textContent = t._w.did
-  if (/^\s*(<tool_use_error>|Error:|Exit code [1-9])/.test(text || '')) t.classList.add('bad')
-  sumUp(t.closest('.runs'))
-}
-
 // ───────── Entries ─────────
 const iconBtn = (a, icon, title) => `<button class="ib" data-ua="${a}" title="${title}">${ICON[icon]}</button>`
 const ATT_MARK = '\n\nAttachments (read these paths directly):\n'
 const attsOf = s => { const at = s.indexOf(ATT_MARK); return at < 0 ? { text: s, files: [] } : { text: s.slice(0, at), files: s.slice(at + ATT_MARK.length).split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean) } }
 const attsHtml = files => (files.length ? `<div class="u-att">${files.map(attTile).join('')}</div>` : '')
 let older = 0, olderBusy = false                          // where the page shown starts, and whether an earlier one is being put in front of it
+const lost = new Map()                                  // results whose call is on an earlier page, by the id of the call
 function addEntry(e, live) {
   const stick = live && nearBottom()          // asks the page for its layout: once per entry would make a long conversation slow to open
-  if (live && liveNode) { liveNode.remove(); liveNode = null }
+  if (e.by && underHelper(e)) { if (live) { updWorking(); if (stick) toBottom() } return }
+  if (live && liveNode && !e.sub) { liveNode.remove(); liveNode = null }
   const sub = e.sub ? ' sub' : ''
   $('#empty') && $('#empty').remove()
   let node = null
@@ -222,23 +164,27 @@ function addEntry(e, live) {
       break
     }
     case 'tool': {
+      if (isHelper(e)) { putTool(helpNode(e, crewNear(tl)), !!e.sub); break }
       const t = toolNode(e)
       putTool(t, !!e.sub)
       if (!olderBusy) stepsFrom(e)                        // an earlier page tells nothing about where its list stands now
       queuePaths(t)
       break
     }
+    case 'think': putTool(thinkNode(e), false); break
     case 'out': {
-      const waiting = [...tl.querySelectorAll('.tool.wait')]
-      const t = waiting.find(n => e.tid && n.dataset.tid === e.tid) || (e.tid ? [...tl.querySelectorAll('.tool')].reverse().find(n => n.dataset.tid === e.tid && !n.querySelector('.out:not(.cmd)')) : null) || waiting[0]
+      const help = helperOf(e.tid)
+      if (help) { helpDone(help, e); break }
+      const waiting = [...tl.querySelectorAll('.tool.wait:not(.help)')]
+      const t = waiting.find(n => e.tid && n.dataset.tid === e.tid) || (e.tid ? [...tl.querySelectorAll('.tool')].reverse().find(n => n.dataset.tid === e.tid && !n.querySelector('.out:not(.cmd)')) : null) || waiting.find(n => !e.tid || !n.dataset.tid)
       if (t) {
         const text = String(e.text || '').trimEnd()
-        toolDone(t, text)
+        toolDone(t, text, e.bad)
         queuePaths(t)          // a file this tool just created exists now
         if (text && !(t.querySelector('.tdiff') && text.length < 400 && !/error/i.test(text))) { t.appendChild(el('out', esc(text))); t.classList.remove('bare') }      // of an edit the diff says it already
-        const run = t.closest('.runs'), g = run._pics ? null : galleryOf(t.title + '\n' + text, '', e.t)      // pictures the tool made or read stay in sight, under its line
+        const run = t.closest('.runs'), g = run._pics || t.closest('.help') ? null : galleryOf(t.title + '\n' + text, '', e.t)      // pictures the tool made or read stay in sight, under its line
         if (g) { const box = el('pics'); box.appendChild(g); run._pics = true; run.after(box) }
-      }
+      } else if (e.tid) lost.set(e.tid, e)
       break
     }
     case 'memory': node = memoryEntry(e); break
@@ -260,10 +206,13 @@ function addEntry(e, live) {
     }
     case 'run': {
       if (live) overAt = A.runStart
-      tl.querySelectorAll('.tool.wait').forEach(n => toolDone(n))
+      const asked = [...tl.querySelectorAll('.step.user')].pop(), before = n => asked && n.compareDocumentPosition(asked) & 4          // left over from a round that was cut off without a word
+      tl.querySelectorAll('.tool.wait').forEach(n => (n.matches('.help') ? helpDone(n, before(n) ? { bad: 'stopped' } : { t: e.t, bad: e.interrupted || e.stopped || e.signal || e.code ? 'stopped' : '' }) : toolDone(n)))
       const answer = foldWork(e), took = fmtDur(e.ms || 0), tok = e.tin || e.tout ? `${fmtTok(e.tin || 0)} in / ${fmtTok(e.tout || 0)} out` : '', cost = e.usd ? '$' + e.usd.toFixed(e.usd < 0.1 ? 3 : 2) : ''
       const end = e.stopped ? '' : e.interrupted ? `Interrupted after ${took}` : e.code ? `Ended with an error (exit ${e.code}) after ${took}` : e.code == null && e.signal ? `Ended (${e.signal}) after ${took}` : answer || (tl.lastElementChild && tl.lastElementChild.matches('.cut')) ? '' : `Done in ${took}`
-      if (answer) answer.appendChild(el('acts1', `${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('forkall', 'fork', 'Continue in another chat')}${iconBtn('top', 'up', 'To the question')}<time>${[hmTime(e.t), took, cost, tok].filter(Boolean).map(esc).join(' · ')}</time>`))
+      const made = e.files && e.files.length ? el('chg step', madeHtml(e)) : null
+      if (made) (answer || tl).appendChild(made)
+      if (answer) answer.appendChild(el('acts1', `${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('keep', 'book', 'Keep this answer in a wiki')}${iconBtn('forkall', 'fork', 'Continue in another chat')}${iconBtn('top', 'up', 'To the question')}<time>${[hmTime(e.t), took, cost, tok].filter(Boolean).map(esc).join(' · ')}</time>`))
       node = el('runline', esc(end)); node.hidden = !end
       if (live) { markLast(); loadChanges(true); refreshFiles(); if (tab === 'media') loadMedia(true) }
       break
@@ -274,6 +223,13 @@ function addEntry(e, live) {
   if (live) { updWorking(); if (e.role === 'user') drawMarks(); if (stick || (e.role === 'user' && !WHY[e.why])) toBottom() }          // one's own message is gone to; a scheduled one does not take the reader away
 }
 const attTile = p => (IMG_EXT.test(p) ? `<img src="${esc(fileUrl(p))}" data-img="${esc(p)}" title="${esc(p)}" alt="">` : `<span class="u-file" data-fp="${esc(p)}" title="${esc(p)}">${ICON.doc}<span class="ell">${esc(baseOf(p))}</span></span>`)
+// What a round changed in its folder, under its answer: a few files, the rest behind a button
+const MADE = 4
+function madeHtml(e) {
+  const n = e.nfiles || e.files.length, sum = k => e.files.reduce((s, f) => s + (f[k] || 0), 0), cut = e.files.length > MADE + 1, nums = f => (f.add == null ? '' : `<span class="n">${f.add ? `<i>+${f.add}</i>` : ''}${f.del ? ` <u>−${f.del}</u>` : ''}</span>`)
+  const row = (f, i) => { const at = f.file.lastIndexOf('/') + 1; return `<button class="chg-f${f.st === 'D' ? ' gone' : ''}" data-made="${esc(f.file)}"${cut && i >= MADE ? ' hidden' : ''}${f.st === 'D' ? ' disabled' : ''} title="${esc(f.file)}${f.st === 'D' ? ' · deleted' : f.st === 'A' ? ' · new' : ''}"><b class="ell">${esc(f.file.slice(at))}</b><span class="grow ell">${esc(f.file.slice(0, at).replace(/\/$/, ''))}</span>${f.st === 'A' ? '<em>new</em>' : f.st === 'D' ? '<em>deleted</em>' : ''}${nums(f)}</button>` }
+  return `<div class="chg-h" title="What changed in the folder while this round ran">${ICON.files}<span class="grow">${n} file${n === 1 ? '' : 's'} changed</span>${n === e.files.length ? nums({ add: sum('add'), del: sum('del') }) : ''}<button data-made-all>All changes</button></div>${e.files.map(row).join('')}${cut ? `<button class="chg-m" data-made-more>${n - MADE} more</button>` : ''}`
+}
 // Only the latest answer keeps its buttons in sight
 function markLast() {
   const box = $('#tl')
@@ -286,7 +242,12 @@ function markLast() {
 function addPage(p) {
   const real = tl, box = document.createElement('div')
   tl = box
-  try { p.entries.forEach(e => addEntry(e, false)) } finally { tl = real }
+  try {
+    p.entries.forEach(e => addEntry(e, false))
+    const open = () => [...box.querySelectorAll('.tool.wait')]
+    for (const n of open()) { const e = lost.get(n.dataset.tid); if (e) { lost.delete(n.dataset.tid); addEntry(e, false) } }          // it came back on the page after this one
+    if (A.status !== 'running' || real.querySelector('.runline')) for (const n of open()) if (n.matches('.help')) helpDone(n, { bad: 'stopped' }); else toolDone(n)
+  } finally { tl = real }
   sent.unshift(...p.entries.filter(e => e.role === 'user' && !WHY[e.why] && e.text).map(e => e.text.split(ATT_MARK)[0]))
   tl.prepend(...box.childNodes)
   older = p.from
@@ -311,10 +272,10 @@ function foldWork(e) {
   for (let n = tl.lastElementChild; n && !n.matches('.step.user, .runline, .work'); n = n.previousElementSibling) round.unshift(n)
   const answer = round.filter(n => n.matches('.step.a:not(.sub)')).pop()
   const steps = round.slice(0, answer ? round.indexOf(answer) : 0).filter(n => n.matches('.runs, .step.a, .logblk, .sys:not(.q-asked)') && !n.querySelector('.gallery, .lnk, [class^=gate]'))
-  if (steps.some(n => n.matches('.runs'))) {
+  if (steps.some(n => n.querySelector('.tool:not(.think)'))) {
     const d = document.createElement('details')
     d.className = 'work'
-    d.innerHTML = `<summary>Worked for ${fmtDur(e.ms || 0)}${ICON.caretR}</summary><div class="in1"></div>`
+    d.innerHTML = `<summary>${combOf(['command'])}<span class="ell">Worked for ${fmtDur(e.ms || 0)}<span class="mind1">${workText(steps)}</span></span>${ICON.caretR}</summary><div class="in1"></div>`
     steps[0].before(d); d.lastElementChild.append(...steps)
   }
   return answer
@@ -325,12 +286,14 @@ let overAt = 0
 function updWorking() {
   const on = A.status === 'running' && A.runStart !== overAt
   let w = $('#working')
-  if (on && !w) { const stick = nearBottom(); w = el('', '<span class="wt sweep"></span>'); w.id = 'working'; w._stick = stick; $('#tl').after(w) }
+  if (on && !w) { const stick = nearBottom(); w = el('', '<span class="wee"></span><span class="wt sweep"></span>'); w.id = 'working'; w._stick = stick; $('#tl').after(w) }
   if (!on) return void (w && w.remove())
-  const you = chatWaits(A), t = you ? 'Waiting for you' : `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` for ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.firstElementChild
+  const you = chatWaits(A), t = you ? 'Waiting for you' : `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` · ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.lastElementChild, who = [SKIN, A.face, A.color].join()
+  if (w._who !== who) { w._who = who; w.firstElementChild.innerHTML = beeSvg(A, 'happy', 22) }
+  helpTick()
   if (x.textContent !== t) x.textContent = t
   if (w._stick) { w._stick = false; toBottom() }
-  x.classList.toggle('sweep', !you && !liveNode && !tl.querySelector('.tool.wait'))          // one light at a time
+  x.classList.toggle('sweep', !you && !liveNode && ![...tl.querySelectorAll('.tool.wait:not(.help)')].some(n => !n.closest('.help')))          // one light at a time
 }
 
 // ───────── Marks and the way down ─────────
@@ -392,7 +355,7 @@ function moreMenu(x, y) {
   const n = A.changes && A.changes.files, go = (label, icon, t, key) => ({ label, icon: ICON[icon], key, run: () => setTab(t) })
   popMenu(x, y, [
     go(`Changes${n ? ` (${n})` : ''}`, 'branch', 'changes', EMBED ? '' : '⌘2'), go('Files', 'files', 'files', EMBED ? '' : '⌘3'), go('Media', 'image', 'media', EMBED ? '' : '⌘4'), { label: 'Terminal', icon: ICON.terminal, key: '⌃`', run: () => toggleTerm() }, null,
-    { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, { label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) },
+    { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, ...((find1(beeId1()) || {}).keeper ? [] : [{ label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) }]),
     ...(A.status === 'running' ? [null, { label: 'Pause', icon: ICON.pause, run: () => act('pause') }] : []), ...(['running', 'paused', 'setup'].includes(A.status) ? [...(A.status === 'running' ? [] : [null]), { label: 'Stop', icon: ICON.stop, danger: true, run: () => act('stop') }] : []),
   ])
 }
@@ -956,7 +919,8 @@ $('#slash').addEventListener('click', e => {
   const b = e.target.closest('[data-s]'); if (b) { pickSlash(+b.dataset.s); input.focus() }
 })
 
-input.addEventListener('input', () => { keepDraft(); grow(); slashSel = 0; histAt = -1; updSlash(); updMention(); updSend() })
+let woken = 0                                             // the search of the wikis gets ready while the user writes
+input.addEventListener('input', () => { if (Date.now() - woken > 60000) { woken = Date.now(); hive.call('wikiWake', ID) } keepDraft(); grow(); slashSel = 0; histAt = -1; updSlash(); updMention(); updSend() })
 input.addEventListener('keydown', e => {
   if (e.isComposing) return
   if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); return cyclePerm() }
@@ -982,22 +946,20 @@ $('#relay-toggle').addEventListener('click', () => act('chatRelay', '', { on: !A
 
 const PERM = { plan: 'Plan', ask: 'Ask', safe: 'Auto-edit', full: 'Allow all' }
 const PERM_ICON = { plan: 'list', ask: 'ask', safe: 'edit', full: 'shield' }
-const PERM_HINT = { plan: 'Reads and proposes a plan, changes nothing', ask: 'Waits for your OK on every action', safe: 'Edits files without asking', full: 'Never asks' }
-const permNow = () => (A.engine !== 'claude' && (A.permission === 'ask' || A.permission === 'plan') ? 'safe' : A.permission)
-const permChoices = () => (A.engine === 'claude' ? ['plan', 'ask', 'safe', 'full'] : ['safe', 'full'])
+const permNow = () => permAs(eng(), A.permission)
 function togglePermMenu(open = $('#perm-menu').hidden) {
   const m = $('#perm-menu')
   m.hidden = !open
   if (!open) return
   m.style.left = comp.offsetLeft + 'px'
-  m.innerHTML = permChoices().map(k => `<button class="mi" data-pm="${k}">${ICON[PERM_ICON[k]]}<div><b>${PERM[k]}</b><span>${PERM_HINT[k]}</span></div>${permNow() === k ? `<span class="ck">${ICON.check}</span>` : ''}</button>`).join('')
+  m.innerHTML = permsOf(eng()).map(k => `<button class="mi" data-pm="${k}">${ICON[PERM_ICON[k]]}<div><b>${PERM[k]}</b><span>${esc(permHint(eng(), k))}</span></div>${permNow() === k ? `<span class="ck">${ICON.check}</span>` : ''}</button>`).join('')
 }
 $('#perm').addEventListener('click', e => { e.stopPropagation(); togglePermMenu() })
 $('#perm-menu').addEventListener('click', e => { const b = e.target.closest('[data-pm]'); if (b) call('setPermission', ID, b.dataset.pm) })
 // Shift-Tab steps through the modes that still ask or plan; Allow all is only reachable from the menu
 function cyclePerm() {
-  if (A.engine !== 'claude') return
-  const ring = ['ask', 'safe', 'plan'], i = ring.indexOf(A.permission)
+  const ring = ['ask', 'safe', 'plan'].filter(k => permsOf(eng()).includes(k)), i = ring.indexOf(permNow())
+  if (ring.length < 2) return
   call('setPermission', ID, ring[(i + 1) % ring.length])
 }
 function renderFoot() {
@@ -1007,10 +969,10 @@ function renderFoot() {
   cb.hidden = !(cx && cx.used && A.sessionId)
   if (cb._p !== pct) { cb._p = pct; cb.innerHTML = `<svg viewBox="0 0 16 16"><circle class="a" cx="8" cy="8" r="6.2"/><circle class="b" cx="8" cy="8" r="6.2" pathLength="100" stroke-dasharray="${pct || 0} 100"/></svg>` }
   cb.className = 'tool' + (pct >= 80 ? ' warn' : '')
-  cb.title = cx ? `${pct != null ? `Context ${pct}% full: ` : ''}${fmtTok(cx.used || 0)}${cx.window ? ' of ' + fmtTok(cx.window) : ''} in this session. Claude Code compacts on its own when it fills up; click to compact now.` : ''
+  cb.title = cx ? `${pct != null ? `Context ${pct}% full: ` : ''}${fmtTok(cx.used || 0)}${cx.window ? ' of ' + fmtTok(cx.window) : ''} in this session.${A.engine === 'claude' ? ' Claude Code compacts on its own when it fills up; click to compact now.' : ''}` : ''
   const pm = permNow(), ph = ICON[PERM_ICON[pm]] + (pm === 'plan' ? 'Plan' : '')
   if ($('#perm')._h !== ph) { $('#perm')._h = ph; $('#perm').innerHTML = ph }
-  $('#perm').className = 'tool ' + pm; $('#perm').title = `${PERM[pm] || ''}: ${PERM_HINT[pm] || ''}${A.engine === 'claude' ? ' (Shift-Tab to switch)' : ''}`
+  $('#perm').className = 'tool ' + pm; $('#perm').title = `${PERM[pm] || ''}: ${permHint(eng(), pm)}${permsOf(eng()).length > 2 ? ' (Shift-Tab to switch)' : ''}`
   const rt = $('#relay-toggle')
   rt.hidden = !lead
   rt.className = 'tool' + (A.chatRelay ? ' on' : '')
@@ -1037,6 +999,12 @@ function renderAll() { renderHead(); renderApprovals(); renderCards(); renderFoo
 document.addEventListener('click', e => {
   const img = e.target.closest('img[data-img]')
   if (img) { if (e.metaKey) return void call('revealPath', ID, img.dataset.img); setTab('files'); return void openFile(img.dataset.img).then(renderTree) }
+  const made = e.target.closest('[data-made], [data-made-more], [data-made-all]')
+  if (made) {
+    if (made.dataset.madeAll != null) return setTab('changes')
+    if (made.dataset.madeMore != null) { made.parentElement.querySelectorAll('.chg-f[hidden]').forEach(n => { n.hidden = false }); return made.remove() }
+    return void showPath(made.dataset.made, false)
+  }
   const fp = e.target.closest('[data-fp]')
   if (fp) {
     const l = fp._loc
@@ -1181,8 +1149,8 @@ function addTerm(tid, title, buf) {
   T.list.push({ tid, x, fit, el, title: title || 'shell', busy: false })
   pickTerm(tid)
 }
-async function newTerm() {
-  const r = await call('termNew', ID, 80, 24)
+async function newTerm(what) {
+  const r = await call('termNew', ID, 80, 24, what)
   if (r && r.tid) addTerm(r.tid)
 }
 function pickTerm(tid) {
@@ -1210,7 +1178,7 @@ async function pollTerms() {
   for (const i of list) { const t = T.list.find(x => x.tid === i.tid); if (t && (t.title !== i.title || t.busy !== i.busy)) { t.title = i.title; t.busy = i.busy; changed = true } }
   if (changed) renderTermTabs()
 }
-function showTerm(on) {
+function showTerm(on, what) {
   const el = $('#term')
   if (!on) $('#col').classList.remove('term-max')
   el.hidden = !on
@@ -1220,7 +1188,7 @@ function showTerm(on) {
   if (!on) return void input.focus()
   T.timer = setInterval(pollTerms, 1500)
   $('#t-cwd').textContent = tilde(A.sessionCwd || A.workspace || '', S.home)
-  if (!T.list.length) newTerm(); else pickTerm(T.cur || T.list[0].tid)
+  if (!T.list.length || what) newTerm(what); else pickTerm(T.cur || T.list[0].tid)
 }
 // ⌃`: show and focus; when the terminal already has the keyboard, hide
 function toggleTerm() {
@@ -1327,9 +1295,11 @@ async function boot() {
     if (d.diff) diffAt = d.diff
     if (d.tab) setTab(TABS.includes(d.tab) ? d.tab : 'chat', !!d.file)
     if (d.find) findInChat(d.find)
+    if (d.term) showTerm(true, d.term === 'teams' ? d.term : '')
+    if (d.make) { setTab('files'); startNew('file') }
     if (d.file) openFromOutside(d.file)
     if (d.text) putText(d.text)
-    if (d.focus && !d.file && !d.find && tab === 'chat' && !$('#asks .ask1')) input.focus()
+    if (d.focus && !d.file && !d.find && !d.term && !d.make && tab === 'chat' && !$('#asks .ask1')) input.focus()
   })
   if (EMBED) parent.postMessage({ hive: 'up' }, '*')
   hive.on('tab', t => setTab(TABS.includes(t) ? t : 'chat'))

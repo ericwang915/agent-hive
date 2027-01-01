@@ -274,6 +274,6 @@ function preamble(root, agent, o = {}) {
 
 module.exports = {
   projectId, PROJECT, scopes, setScope, dropFromScopes, inScope, skillsFor, standing, standingKey, standingUpdate,
-  NIGHT, SKILL_NAME, parseSkill, formatSkill, saveSkill, deleteSkill, listSkills, linkSkill, isLinked, linkPath,
+  NIGHT, SKILL_NAME, keepOld, parseSkill, formatSkill, saveSkill, deleteSkill, listSkills, linkSkill, isLinked, linkPath,
   readMemory, writeMemory, memFile, memoryHistory, memoryVersions, restoreMemory, transcript, gardenerPrompt, lockedSkills, parseJson, applySkills, writeDream, preamble,
 }

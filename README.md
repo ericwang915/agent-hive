@@ -45,6 +45,8 @@ You need macOS 12 or later and at least one of these on your `PATH`:
 | Antigravity | `agy` |
 | Grok CLI | `grok` |
 | DeepSeek Harness | `dsh` |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | `hermes` |
+| [OpenClaw](https://docs.openclaw.ai) | `openclaw`, with its Gateway running |
 | Anything else that takes a prompt | your own command line, with `{prompt}` in it |
 
 `git` is used for diffs, branches and going back; the GitHub CLI (`gh`) is optional, for pull requests and issues.
@@ -53,14 +55,16 @@ You need macOS 12 or later and at least one of these on your `PATH`:
 
 ### One page for each bee
 
-The chat is in the middle. Beside it are the bee's role, tasks, files, changes, browser, memory and skills.
+The chat is in the middle. Beside it are the bee's role, tasks, files, changes, browser, memory, skills and wikis.
 
 - **Several chats with one bee.** They share its role, memory and skills. Open one with ⌘T, or put two next to each other.
 - **Write on while it works.** Messages wait in a queue you can edit, reorder or send at once.
 - **One menu for the model.** Every CLI you have with its models, and how hard it thinks. Another CLI can take over a chat and is told what was said so far.
 - **Go back.** Return to an earlier message, with the files as they were, or fork from it into a second chat.
+- **See what it is doing.** Every command, file and search is a small cell, and a finished round folds into one line that opens again. Thinking shows how long it took. A sub-agent of Claude Code has a face and a name, with what it is at, its time and its tokens.
+- **See what changed.** Under each answer are the files that round touched, one click from the file or the diff.
 - **It asks when it is stuck**, with answers to pick from, and it goes on by itself when your plan's usage limit is over.
-- **A terminal, a file editor and previews** of what it made, all in the bee's folder.
+- **A terminal, a file editor and previews** of what it made, all in the bee's folder. The + menu also opens [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams) there.
 
 ### Teams that check their own work
 
@@ -80,7 +84,7 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
   <img src="docs/shots/group.webp" alt="A group chat beside Hazel's page: Queen gives a review to Buzz and a question to Puff, both answer, and Queen sums it up">
 </picture>
 
-- **Tell her what you want.** She picks the bees, hands out the work, waits and sums it up. Only the bees she needs wake up.
+- **Tell her what you want.** She has her own place above the bees and leads all of them. She picks the bees, hands out the work, waits and sums it up. Only the bees she needs wake up.
 - **Or lead it yourself.** `@mention` a bee in a group and it starts. Without a name, a small model picks who the message is for.
 - **Bees ask each other** a question or hand a job over, never with more rights than the bee it came from.
 
@@ -107,13 +111,14 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
 - **Point at anything** on a page to put it into your message, or look at the page at phone size.
 - Sign-ins are kept apart from your own browser. Claude Code can use your Chrome too, if you switch that on.
 
-Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl). Engines other than Claude Code use it as a shell command and need the permission "Allow all" for that.
+Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl). Engines other than Claude Code use it as a shell command, and apart from Hermes need the permission "Allow all" for that. OpenClaw does not have it.
 
 ### Work that goes on without you
 
 - **Automations.** At a time, every few minutes, on new commits, on GitHub events (pull requests, comments, failed checks) or when another bee is done. Runs the Mac slept through are caught up the same day.
 - **Quiet when there is nothing to say.** A run with nothing to report stays out of your way, and a shell check can decide whether it starts at all.
 - **A daily budget** stops automatic runs once it is used up. Close the lid and bees pause; open it and they go on.
+- **What is left of your plans** is in the line along the bottom: the 5-hour and weekly limits of Claude Code, Codex and Antigravity (which has Gemini), and when they start again. With several Claude accounts, add them there and pick which one to use; your chats, settings and skills stay the same.
 - **Activity** shows on one page what needs you, with the buttons to answer right there.
 
 ### It remembers, and spends less
@@ -123,12 +128,28 @@ Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl)
 - **Role, memory and skills are files** you can read and edit, for one bee, one project or the whole hive.
 - **Fewer tokens.** Sessions are compacted before they get expensive, and MCP servers a bee does not need are left out. In a measured three-round task a bee carried about 30% less context per round than plain `claude -p` with the same setup (29k against 44k tokens).
 
+### Wikis they can look things up in
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/wiki-dark.webp">
+  <img src="docs/shots/wiki.webp" alt="The Wiki page: the tea shop's wiki with its pages on the left and a graph of how they are linked">
+</picture>
+
+- **Add a link, a text or a file** (PDF, Word, Markdown, web page). The **Librarian**, a built-in bee, works it into short pages that link to each other, and every page says which sources it rests on.
+- **You choose who can use a wiki:** every bee, some of them, or the bees of a project. A bee is only told about its own wikis and can only search those.
+- **See how it hangs together.** A graph shows which pages are linked, which ones everything depends on, what stands alone and what is still missing. Click a page to open it, or a gap to fill it.
+- **Bees answer from it.** What you write is looked up first, by words and, if you turn it on, by meaning, so a question in Chinese finds a page in English. Answers link the pages they used. A good answer goes back into the wiki with one click.
+- **Kept in order.** Write your own rules for a wiki, or let the Librarian check it for contradictions, outdated statements and missing links. Only you and the Librarian change pages.
+- **When two sources disagree**, both stay on the page and you are asked which is right. Lines you write on a page stay when it is worked on again.
+- **Plain Markdown files** in `~/AgentHive/wiki/`. This is a take on Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). Each source you add, and each check, costs one short run of your default CLI.
+- **Search by meaning is a model on your Mac**: [Bekko](https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m) (MIT), one download of 165 MB from Hugging Face when you turn it on, about 1 GB of memory while it is in use. It runs with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) and [tokenizers.js](https://github.com/huggingface/tokenizers.js).
+
 ## Safety and privacy
 
-- Bees run real commands on your Mac, with the permission you choose: plan only, ask every time (both with Claude Code), edit files freely, or allow all. Use "Allow all" only in folders you trust.
-- Agent Hive has no server and no telemetry. On its own it only asks GitHub for new releases. The CLIs talk to their own providers, as they do in your terminal.
+- Bees run real commands on your Mac, with the permission you choose: plan only, ask every time (both with Claude Code), edit files freely, or allow all. Hermes only asks about commands it finds dangerous. OpenClaw goes by the rules set in OpenClaw itself, and Agent Hive cannot hold it back. Use "Allow all" only in folders you trust.
+- Agent Hive has no server and no telemetry. On its own it only asks GitHub for new releases, and it opens the links you or a bee add to a wiki. Search by meaning is downloaded once if you turn it on, and then works without the net. Passages that fit go to the bee with your message, and so to the provider of its CLI. The CLIs talk to their own providers, as they do in your terminal.
 - It listens on `127.0.0.1` only, on a random port behind a token that changes with each start.
-- State is in `~/Library/Application Support/Agent Hive/`; memory, skills and the bees' folders are in `~/AgentHive/`.
+- State is in `~/Library/Application Support/Agent Hive/`; memory, skills, wikis and the bees' folders are in `~/AgentHive/`. Who can use a wiki is a matter of order, not of secrecy: a bee that may run commands can read any file you can, so keep no passwords in one.
 
 ## How it compares
 

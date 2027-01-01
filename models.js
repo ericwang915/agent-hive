@@ -1,7 +1,7 @@
 // Which models Claude Code has, as it says itself: their names, how hard each can think, and what it does when nothing was chosen.
 // Asked over its control channel, which never calls a model, so it costs nothing
 'use strict'
-const { spawn } = require('child_process')
+const os = require('os'), { spawn } = require('child_process')
 
 const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--settings', '{"disableAllHooks":true}', '--no-session-persistence']
 const base = m => String(m).replace(/\[[^\]]*\]$/, '')
@@ -24,15 +24,16 @@ function parse(list) {
   return out
 }
 
-// also: older models somebody is on. Only those: Claude Code takes a second for each one it does not list first
-function ask(cmd, { cwd, also = [], ms = 30000 } = {}) {
+// A Claude Code that is only asked about itself. work(say) does the asking; an answer is null when this version does not know the question
+function talk(cmd, { cwd, ms = 30000, low, env = process.env } = {}, work) {
   return new Promise(resolve => {
-    const child = spawn(cmd, ARGS, { cwd, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } }), wait = new Map()
-    let got = null, buf = '', n = 0
-    const end = () => { clearTimeout(timer); try { child.kill() } catch {} resolve(got) }
+    const child = spawn(cmd, ARGS, { cwd, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, ELECTRON_RUN_AS_NODE: undefined } }), wait = new Map()
+    let buf = '', n = 0
+    const end = () => { clearTimeout(timer); try { child.kill() } catch {} resolve() }
     const timer = setTimeout(end, ms)
     const say = request => new Promise(r => { const id = 'hive-' + ++n; wait.set(id, r); child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n') })
     child.on('error', end); child.on('close', end); child.stdin.on('error', () => {})
+    if (low && child.pid) try { os.setPriority(child.pid, 10) } catch {}          // nobody waits for it: everything else goes first
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', d => {
       buf += d
@@ -42,16 +43,22 @@ function ask(cmd, { cwd, also = [], ms = 30000 } = {}) {
         try { const r = JSON.parse(l).response, f = wait.get(r.request_id); if (f) { wait.delete(r.request_id); f(r.subtype === 'success' ? r.response || {} : null) } } catch {}
       }
     })
-    ;(async () => {
-      const r = await say({ subtype: 'list_models' }), list = parse(r && r.models)
-      if (!list.models.length) return end()               // an older Claude Code, which does not know the question
-      got = { ...list, usual: {}, ultra: {} }
-      const look = async id => { const s = await say({ subtype: 'get_settings' }), a = (s && s.applied) || {}; if (a.model === id) { if (a.effort) got.usual[id] = a.effort; if (typeof a.ultracodeAvailable === 'boolean') got.ultra[id] = a.ultracodeAvailable } }
-      if (list.def) await look(list.def)
-      for (const id of list.models.filter(m => m !== list.def && list.levels[m] && (!list.old.includes(m) || also.includes(m)))) if (await say({ subtype: 'set_model', model: id })) await look(id)
-      end()
-    })()
+    Promise.resolve(work(say)).then(end, end)
   })
 }
 
-module.exports = { parse, ask }
+// also: older models somebody is on. Only those: Claude Code takes a second for each one it does not list first
+async function ask(cmd, { cwd, also = [], ms } = {}) {
+  let got = null
+  await talk(cmd, { cwd, ms }, async say => {
+    const r = await say({ subtype: 'list_models' }), list = parse(r && r.models)
+    if (!list.models.length) return               // an older Claude Code, which does not know the question
+    got = { ...list, usual: {}, ultra: {} }
+    const look = async id => { const s = await say({ subtype: 'get_settings' }), a = (s && s.applied) || {}; if (a.model === id) { if (a.effort) got.usual[id] = a.effort; if (typeof a.ultracodeAvailable === 'boolean') got.ultra[id] = a.ultracodeAvailable } }
+    if (list.def) await look(list.def)
+    for (const id of list.models.filter(m => m !== list.def && list.levels[m] && (!list.old.includes(m) || also.includes(m)))) if (await say({ subtype: 'set_model', model: id })) await look(id)
+  })
+  return got
+}
+
+module.exports = { parse, ask, talk }

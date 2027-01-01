@@ -20,9 +20,14 @@ const TOOLS = [
     inputSchema: { type: 'object', required: ['bee', 'task'], properties: { bee: str('Its name'), task: str('The whole task: it does not see this conversation'), report: { type: 'boolean', description: 'true: its result is sent to you as a message when it is done' } } } },
   { name: 'chats', description: 'Your other conversations with the user. Without an id: a list of them. With an id: the end of that one.',
     inputSchema: { type: 'object', properties: { id: str('The id from the list') } } },
+  { name: 'wiki', description: 'The wikis you were given: what is known about a subject, with its sources. "find" before you answer or write about something a wiki may cover: it gives the passages that fit, by words and by meaning, with the page each is from. Answer from them and name the page as the link it gives. "read" gives a whole page. "list": your wikis, or what is in one. "save" only when the user asks you to keep something or your automation says so: it hands a text, a link or a file to the Librarian, who works it into the pages. When more than one wiki fits, save to the one the fewest bees can read.',
+    inputSchema: { type: 'object', required: ['op'], properties: { op: str('What to do', { enum: ['find', 'read', 'list', 'save'] }), query: str('For find: what you want to know, as a full question with the names and numbers that matter'), wiki: str('The name of the wiki. For find it may be left out: all of yours are searched'), page: str('For read: the page, as find or list gives it'), title: str('For save: what it is, in a few words'), text: str('For save: the text itself, complete'), url: str('For save: the link to read, or where the text is from'), file: str('For save: a file in your folder or attached to this chat') } } },
 ]
+// The Librarian has the same tool with more to it
+const KEEPER_WIKI = { name: 'wiki', description: 'The wikis, which you look after. find, read, list: look things up. save: take in a text, a link or a file; it is worked into the pages in the background. write: put one page right when the user tells you what is wrong with it; give the whole page, as read gives it. remove: take a page out. settle: an open question is answered. check: look over a whole wiki for contradictions, outdated statements, missing links and missing pages. rules: what the user wants kept to in a wiki; with text they are replaced. new: make a wiki. give: say which bees may use one. write, remove, check, rules with text, new and give only when the user asks for it.',
+  inputSchema: { type: 'object', required: ['op'], properties: { op: str('What to do', { enum: ['find', 'read', 'list', 'save', 'write', 'remove', 'settle', 'check', 'rules', 'new', 'give'] }), query: str('For find: what you want to know'), wiki: str('The name of the wiki'), page: str('For read, write and remove: the page'), title: str('For save and write: the title'), about: str('For write and new: one line on what it is about'), kind: str('For write: what the page is', { enum: ['entity', 'concept', 'summary', 'comparison', 'overview'] }), text: str('For save: the text itself. For write: the whole page in Markdown, without the title and the list of sources. For rules: all the rules, or an empty text for none'), url: str('For save: the link to read'), file: str('For save: a file attached to this chat'), bees: { type: 'array', items: { type: 'string' }, description: 'For new and give: the names of the bees that may use it, or "all"' }, id: str('For settle: the id of the question') } } }
 // How a call of one of them reads in the chat
-const SAYS = { remember: 'Remember', forget: 'Forget', task: 'Task list', automation: 'Automation', ask_user: 'Ask you', ask_bee: 'Ask a bee', hand_off: 'Hand over', chats: 'Other chats' }
+const SAYS = { remember: 'Remember', forget: 'Forget', task: 'Task list', automation: 'Automation', ask_user: 'Ask you', ask_bee: 'Ask a bee', hand_off: 'Hand over', chats: 'Other chats', wiki: 'Wiki' }
 const ALLOWED = TOOLS.map(t => 'mcp__hive__' + t.name)
 
 // The same for a CLI without these tools: it writes one block at the end of its reply. Fixed text
@@ -33,9 +38,10 @@ At the very end of a reply you may add one fenced block marked \`hive\` with a J
  "tasks": [{"text": "something left to do", "status": "todo | doing | done"}],
  "automation": {"name": "short name", "prompt": "what to do each time", "when": "daily 09:00 | weekdays 09:00 | weekly mon,thu 09:00 | monthly 1 09:00 | every 30 | once 2027-01-15T09:00"},
  "ask_user": {"question": "a decision that is the user's", "options": ["…", "…"]},
- "hand_off": {"bee": "name", "task": "the whole task"}}
+ "hand_off": {"bee": "name", "task": "the whole task"},
+ "wiki": [{"wiki": "its name", "title": "what it is", "text": "the whole text, or a url instead"}]}
 \`\`\`
-remember only what still matters weeks from now, never keys or passwords. An automation only when the user asks for one.`
+remember only what still matters weeks from now, never keys or passwords. An automation only when the user asks for one, and wiki only when they ask you to keep something in a wiki.`
 
 // → {text: the reply without the block, acts: [{tool, args}]}
 function parseBlock(reply) {
@@ -53,6 +59,7 @@ function parseBlock(reply) {
   for (const t of list(o.automation)) if (obj(t)) acts.push({ tool: 'automation', args: { ...t, op: 'create' } })
   if (obj(o.ask_user)) acts.push({ tool: 'ask_user', args: o.ask_user })
   for (const t of list(o.hand_off)) if (obj(t)) acts.push({ tool: 'hand_off', args: t })
+  for (const t of list(o.wiki)) if (obj(t)) acts.push({ tool: 'wiki', args: t })
   return { text, acts }
 }
 
@@ -191,4 +198,4 @@ ${stat}
 ${String(diff).slice(0, 60000)}`
 const fixPrompt = (pr, checks) => `These checks failed on pull request #${pr.number} (${pr.url}). Find out why, fix the cause and run the same check here if you can. Do not push; tell me what was wrong.\n\n${checks.map(c => `## ${c.name}\n${c.link || ''}\n${c.log ? '```\n' + c.log + '\n```' : '(no log)'}`).join('\n\n')}`
 
-module.exports = { TOOLS, SAYS, ALLOWED, TEXT_TOOLS, parseBlock, secretish, parseWhen, QUIET, quiet, autoPrompt, limitOf, LOOK_MAX, lookPrompt, parseIdeas, digest, resumePoint, noteText, commitPrompt, prPrompt, fixPrompt }
+module.exports = { TOOLS, KEEPER_WIKI, SAYS, ALLOWED, TEXT_TOOLS, parseBlock, secretish, parseWhen, QUIET, quiet, autoPrompt, limitOf, LOOK_MAX, lookPrompt, parseIdeas, digest, resumePoint, noteText, commitPrompt, prPrompt, fixPrompt }

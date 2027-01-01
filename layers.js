@@ -27,17 +27,18 @@ function save(root, key, l) {
 }
 const remove = (root, key) => { try { fs.rmSync(file(root, key), { force: true }) } catch {} }
 
+const LONG = 20000                           // what the user wrote is not cut short, as what a model wrote is
 const one = (s, max = 400) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, max)
 // the date note a page line ends with: "(2026-11-12, confirmed 2026-11-19, ×4)"
 const NOTE = /\s*\((\d{4}-\d\d-\d\d)(?:[^()]*?confirmed (\d{4}-\d\d-\d\d))?[^()]*\)\s*$/
 // what makes two lines the same observation: the words, without the bullet, the date note and the last full stop
-const norm = s => one(s, 2000).replace(/^[-*]\s+/, '').replace(NOTE, '').replace(/[.。]+$/, '').toLowerCase()
+const norm = s => one(s, LONG).replace(/^[-*]\s+/, '').replace(NOTE, '').replace(/[.。]+$/, '').toLowerCase()
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) || 0
 const later = (a, b) => (!a || (b && b > a) ? b : a)
 const words = (list, n = 8) => [...new Set((Array.isArray(list) ? list : []).map(x => one(x, 60)).filter(Boolean))].slice(0, n)
 
 function addObs(l, o) {
-  const obs = { id: 'o' + ++l.no, text: one(o.text), first: o.first, last: o.last || o.first, n: o.n || 1, facts: o.facts || [], state: o.state || 'on' }
+  const obs = { id: 'o' + ++l.no, text: one(o.text, LONG), first: o.first, last: o.last || o.first, n: o.n || 1, facts: o.facts || [], state: o.state || 'on' }
   for (const k of ['sec', 'kind', 'bee', 'early', 'pin']) if (o[k]) obs[k] = o[k]
   l.obs.push(obs)
   return obs
@@ -52,7 +53,7 @@ function fromPage(md, today) {
     if (!t) continue
     const h = /^#{1,6}\s+(.*)$/.exec(t)
     if (h) { sec = one(h[1], 60); continue }
-    const text = t.replace(/^[-*]\s+/, ''), m = NOTE.exec(text), body = one(text.replace(NOTE, ''))
+    const text = t.replace(/^[-*]\s+/, ''), x = NOTE.exec(text), m = x && x[1] <= today ? x : null, body = one(m ? text.replace(NOTE, '') : text, LONG)          // a day that is still to come is no note of when it was learned
     if (!body) continue
     addObs(l, { text: body, sec, first: (m && m[1]) || today, last: (m && (m[2] || m[1])) || today, state: 'on', early: true })
   }
@@ -60,24 +61,27 @@ function fromPage(md, today) {
 }
 
 // What the user changed by hand on a page wins over everything else: a line they wrote stays (state "user"),
-// a line they took out is kept as replaced and marked wrong, so Dreamer does not bring it back
-function syncFromPage(l, md, today) {
-  const seen = new Set()
+// a line they took out is kept as replaced and marked wrong, so Dreamer does not bring it back.
+// noted: the page carries the date notes render() writes. The editor leaves them out, so a date at the end of a line there is the user's own
+function syncFromPage(l, md, today, noted = true) {
+  const seen = new Set(), key = s => one(s, LONG).replace(/[.。]+$/, '').toLowerCase(), at = s => l.obs.find(x => key(x.text) === key(s))
+  const ours = m => /confirmed|×|yours/.test(m[0]) || l.obs.some(x => x.first === m[1])
   let sec = ''
   for (const line of String(md || '').split('\n')) {
     const t = line.trim()
     if (!t) continue
     const h = /^#{1,6}\s+(.*)$/.exec(t)
     if (h) { sec = one(h[1], 60); continue }
-    const k = norm(t)
+    const text = one(t.replace(/^[-*]\s+/, ''), LONG), m = noted && NOTE.exec(text), less = m ? text.replace(NOTE, '') : text
+    const o = at(text) || (m && at(less)) || l.obs.find(x => x.text.length === 400 && less.startsWith(x.text)), k = o ? key(o.text) : key(m && ours(m) ? less : text)
     if (!k || seen.has(k)) continue
-    seen.add(k)
-    const o = l.obs.find(x => norm(x.text) === k)
-    if (!o) addObs(l, { text: one(t.replace(/^[-*]\s+/, '').replace(NOTE, '')), sec, first: today, state: 'user' })
+    if (o && o.text.length === 400 && less.length > 400) o.text = less          // an earlier version cut it there
+    seen.add(o ? key(o.text) : k)
+    if (!o) addObs(l, { text: m && ours(m) ? less : text, sec, first: today, state: 'user' })
     else if (o.state === 'replaced' || o.state === 'kept') { o.state = 'user'; delete o.wrong; delete o.by; delete o.why; delete o.until }
     else if (sec && o.sec !== sec) o.sec = sec
   }
-  for (const o of l.obs) if ((o.state === 'on' || o.state === 'user') && !seen.has(norm(o.text))) Object.assign(o, { state: 'replaced', wrong: true, until: today, why: 'Removed by you' })
+  for (const o of l.obs) if ((o.state === 'on' || o.state === 'user') && !seen.has(key(o.text))) Object.assign(o, { state: 'replaced', wrong: true, until: today, why: 'Removed by you' })
   return l
 }
 function reject(l, id, today) {

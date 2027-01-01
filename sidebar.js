@@ -1,6 +1,6 @@
 // Main window: everything left of the page. The bar of pages, one list of bees, groups and folders, the projects under it, and the line along the bottom
 'use strict'
-const VIEWS = [['hive', 'Hive', 'hive'], ['activity', 'Activity', 'bell'], ['tasks', 'Tasks', 'list'], ['autos', 'Automations', 'calendar'], ['skills', 'Skills', 'blocks'], ['memory', 'Memory', 'brain'], ['files', 'Files', 'files'], ['dash', 'Dashboard', 'chart']]
+const VIEWS = [['hive', 'Hive', 'hive'], ['activity', 'Activity', 'bell'], ['tasks', 'Tasks', 'list'], ['autos', 'Automations', 'calendar'], ['skills', 'Skills', 'blocks'], ['memory', 'Memory', 'brain'], ['wiki', 'Wiki', 'book'], ['files', 'Files', 'files'], ['dash', 'Dashboard', 'chart']]
 let railOff = saved('rail-off', ['files', 'dash'])          // pages that are not on the bar; they stay under its "…"
 const onPage = v => view === v && !(R.open && R.wide)          // the page in front, unless a group covers it
 
@@ -12,14 +12,66 @@ function renderSide() {
   renderChats()
   renderBar()
 }
-// The line along the bottom: what today cost, and what is going on
+// What is left of the plan behind each CLI, as the CLI says itself (usage.js). One number stands for it in the line along the bottom: the limit that runs out first
+const USE_NAME = { claude: 'Claude', antigravity: 'Gemini', codex: 'Codex' }          // Antigravity has a limit of its own for the Claude and GPT models in it; the line shows the first, the panel all
+const useLeft = r => (r.resets && r.resets < Date.now() ? 100 : r.left)          // it started afresh since it was asked
+const useLevel = n => (n <= 10 ? 'low' : n <= 25 ? 'mid' : '')
+const useMeter = n => `<i class="um ${useLevel(n)}"><i style="width:${Math.round(n)}%"></i></i>`
+const usePct = n => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`
+const useRows = u => u.rows.filter(r => r.of === u.rows[0].of || !r.of)
+const useIds = () => Object.keys(USE_NAME).filter(id => (S.usage.list[id] && S.usage.list[id].rows.length) || (id === 'claude' && S.usage.accounts.length))
+const useWhen = r => (r.resets > Date.now() ? `resets ${midText(new Date(r.resets)).replace(/^today /, '')}` : '')
+const accName = (x, all) => (x.email ? x.email + (x.org && all.some(y => y !== x && y.email === x.email) ? ` · ${x.org}` : '') : x.key ? 'API key' : x.out ? 'Not signed in' : 'Claude Code')
+function useHtml() {
+  return useIds().map(id => {
+    const u = S.usage.list[id] || { rows: [] }, rows = useRows(u), n = Math.min(...rows.map(useLeft)), all = id === 'claude' ? S.usage.accounts : [], on = all.find(x => x.on)
+    return `<button class="use${useOpen ? ' on' : ''}" data-act="use-open" title="${esc(eng(id).label)}${all.length > 1 && on ? '\n' + esc(accName(on, all)) : ''}${rows.map(r => `\n${r.name}: ${usePct(useLeft(r))} left${useWhen(r) ? ', ' + useWhen(r) : ''}`).join('')}">${engineIcon({ id }, 12)}${USE_NAME[id]}${on && on.out ? '<b class="low">sign in</b>' : rows.length ? `${useMeter(n)}<b class="${useLevel(n)}">${usePct(n)}</b><span class="l">left</span>` : ''}</button>`
+  }).join('')
+}
+let useOpen = false
+function useToggle(open = !useOpen) {
+  useOpen = open
+  $('#use-pop').hidden = !open
+  if (open) { renderUse(); hive.call('usage', 60000) }
+  renderBar()
+}
+const useLines = u => u.rows.map(r => `<div class="ur"><span class="k ell">${r.of ? esc(r.of) + ' · ' : ''}${r.name === 'Week' && !r.of ? 'This week' : esc(r.name.toLowerCase())}</span>${useMeter(useLeft(r))}<b class="${useLevel(useLeft(r))}">${usePct(useLeft(r))}</b><span class="w ell">${useWhen(r)}</span></div>`).join('')
+// Claude Code with the accounts it can use. One is in use; the others wait until they are picked
+function accHtml(u) {
+  const all = S.usage.accounts, sign = S.usage.signing, busy = S.usage.busy, one = all.length === 1
+  const act = (what, label, x, more = '') => `<button class="ub" data-act="acc" data-do="${what}"${x ? ` data-id="${x.id}"` : ''}${more}>${label}</button>`
+  const wait = () => `<div class="us"><p>${sign.id === null ? 'Sign in with the other account on the page that opened in your browser. If it shows the one you have here, switch there first.' : 'Sign in again on the page that opened in your browser.'}</p>${sign.url ? act('link', 'Copy link', null, ' title="For another browser, or a private window"') + act('code', 'Enter code…', null, ' title="When the page shows a code instead of closing by itself"') : ''}${act('cancel', 'Cancel')}</div>`
+  const head = x => `<div class="ua${x.on ? ' on' : ''}">${x.on ? ICON.check : '<span class="ic"></span>'}<b class="ell" title="${esc(accName(x, all))}">${esc(accName(x, all))}</b>${x.plan && !x.out ? `<span>${esc(x.plan)}</span>` : ''}<span class="grow"></span>${x.id ? `<button class="ib" data-act="acc-more" data-id="${x.id}" title="More">${ICON.more}</button>` : ''}${x.out ? (sign ? '' : act('in', 'Sign in', x)) : x.on ? '<span>In use</span>' : act('use', 'Use', x, ' title="Bees and Queen use this account from their next message on"')}</div>`
+  const rows = x => (x.out ? '' : x.usage && x.usage.rows.length ? useLines(x.usage) : `<div class="ur none">${busy.includes(x.id ? 'claude:' + x.id : 'claude') ? 'Asking…' : 'Does not say what is left'}</div>`)
+  return `${one ? (all[0].out ? head(all[0]) : rows({ ...all[0], usage: u })) : all.map(x => head(x) + rows(x) + (sign && sign.id === x.id ? wait() : '')).join('')}
+    ${one && sign && sign.id === '' ? wait() : ''}${sign && sign.id === null ? wait() : ''}${S.usage.note ? `<div class="us"><p>${esc(S.usage.note)}</p></div>` : ''}
+    ${sign ? '' : `<div class="ur acc">${one && !all[0].out ? `<span class="ell">${esc(accName(all[0], all))}</span>` : ''}<span class="grow"></span>${act('add', 'Add account')}</div>`}`
+}
+function renderUse() {
+  if (!useOpen) return
+  const by = (S.spend && S.spend.day === dayKey() && S.spend.by) || {}, ids = [...new Set([...useIds(), ...Object.keys(by).filter(id => by[id].usd || by[id].tok)])], at = Math.min(...useIds().map(id => (S.usage.list[id] || {}).at).filter(Boolean)), busy = S.usage.busy.length > 0
+  setHtml($('#use-pop'), `<div class="uh"><b>What is left</b><span class="grow"></span><button class="ib${busy ? ' busy' : ''}" data-act="use-look" title="Ask again"${busy ? ' disabled' : ''}>${ICON.refresh}</button></div>
+    ${ids.map(id => { const u = S.usage.list[id], t = by[id], accs = id === 'claude' && S.usage.accounts.length
+    return `<div class="uc"><div class="un">${engineIcon(eng(id).id ? eng(id) : { id }, 14)}<b>${esc(eng(id).label)}</b>${u && u.plan && !(accs > 1) ? `<span>${esc(u.plan)}</span>` : ''}<span class="grow"></span><span>${t ? `today ${[t.usd ? fmtUsd(t.usd) : '', t.tok ? fmtTok(t.tok) : ''].filter(Boolean).join(' · ')}` : ''}</span></div>${accs ? accHtml(u) : u && u.rows.length ? useLines(u) : '<div class="ur none">Does not say what is left</div>'}</div>` }).join('') || `<div class="uc none">${busy ? 'Asking the CLIs…' : 'None of the CLIs here says what is left of its plan'}</div>`}
+    <div class="uf"><span class="grow">${busy ? 'Asking the CLIs…' : Number.isFinite(at) ? `Asked ${ago(at)}` : ''}</span><button data-act="use-dash">Dashboard</button></div>`)
+}
+function accMenu(e, id) {
+  const all = S.usage.accounts, x = all.find(y => y.id === id)
+  if (!x) return
+  showCtx(e, [
+    !x.out && { label: 'Sign in again', icon: ICON.refresh, run: () => call('account', 'in', id) }, '-',
+    { label: 'Sign out and remove', icon: ICON.trash, danger: true, run: () => { if (confirm(`Sign out of ${accName(x, all)} and take it off the list? Your chats stay.`)) call('account', 'drop', id) } },
+  ])
+}
+// The line along the bottom: what today cost, what is left of each plan, and what is going on
 function renderBar() {
   const sp = S.spend && S.spend.day === dayKey() ? S.spend : { usd: 0, tok: 0 }, max = +S.settings.budget || 0
-  const run = S.agents.flatMap(allOf).filter(c => c.status === 'running').length, need = needYou(), sch = S.agents.filter(scheduled).length + S.autos.filter(x => x.on).length
-  setHtml($('#bar'), `<button data-act="view" data-view="dash" title="What the bees used today">Today <b>${fmtUsd(sp.usd)}</b>${max ? ` of $${max}` : ''}${sp.tok ? ` · ${fmtTok(sp.tok).replace(' tok', '')} tokens` : ''}</button><span class="grow"></span>
+  const run = everyBee().flatMap(allOf).filter(c => c.status === 'running').length, need = needYou(), sch = S.agents.filter(scheduled).length + S.autos.filter(x => x.on).length
+  setHtml($('#bar'), `<button data-act="view" data-view="dash" title="What the bees used today">Today <b>${fmtUsd(sp.usd)}</b>${max ? ` of $${max}` : ''}${sp.tok ? ` · ${fmtTok(sp.tok).replace(' tok', '')} tokens` : ''}</button>${useHtml()}<span class="grow"></span>
     ${need ? `<button class="hot" data-act="view" data-view="activity" title="What waits for you">${ICON.ask}${need} need${need === 1 ? 's' : ''} you</button>` : ''}
     ${run ? `<button data-act="view" data-view="activity" title="Your Mac stays awake while a bee works">${ICON.coffee}Awake</button>` : ''}
     <button data-act="view" data-view="activity" title="Chats at work">${ICON.pulse}${run}</button><button data-act="view" data-view="autos" title="Schedules and automations that are on">${ICON.calendar}${sch}</button><button data-act="view" data-view="hive" title="Bees: ${S.agents.length} of ${S.max}">${ICON.hive}${S.agents.length}</button>`)
+  renderUse()
 }
 
 // ───────── Back and forward ─────────
@@ -60,7 +112,7 @@ function chatLine(a) {
   if (a.status === 'error') { const f = (S.feed || []).find(x => x.id === a.id && x.kind === 'error'), g = f ? gentle(f.text) : 'hit a snag'; return ['err', g[0].toUpperCase() + g.slice(1)] }
   if (a.status === 'paused') return ['pause', 'Paused']
   if (a.status === 'sleeping') return ['sleep', 'Sleeping']
-  const said = lastSaid([...list].filter(lastSaid).sort((x, y) => chatAt(y) - chatAt(x))[0] || a)
+  const said = lastSaid(list.filter(c => lastSaid(c) && !(a.keeper && c.kind === 'ask')).sort((x, y) => chatAt(y) - chatAt(x))[0] || a)
   return ['', said || (scheduled(a) ? schedText(a.schedule) : String(a.soul || '').split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#')) || 'Nothing said yet')]
 }
 const chatFresh = c => c.status !== 'running' && c.lastEndAt && c.lastEndAt > (chatSeen[c.id] || 0) && (c.ctx || {}).why !== 'chat' && !c.quiet && c.kind !== 'look' && c.kind !== 'ask'          // what a bee answers another one is between them
@@ -75,23 +127,25 @@ const MARK = { run: '<i class="mk run"></i>', ask: `<i class="mk ask">${ICON.cha
 const needPill = n => (n ? `<span class="need-n" title="${n === 1 ? 'Waits' : n + ' things wait'} for you">${n}</span>` : '')
 const chevron = (act, id, open, what) => `<button class="car${open ? ' open' : ''}" data-act="${act}" data-id="${id}" data-open="${open ? 1 : 0}" title="${open ? 'Hide' : 'Show'} ${what}">${ICON.caret}</button>`
 // pic, name, the line under it, and what stands at the end of the first line. kind says what a click does
-const listRow = o => `<div class="rowb${o.on ? ' on' : ''}${o.fresh ? ' fresh' : ''}${o.dim ? ' dim' : ''}" role="button" tabindex="0" draggable="true" ${o.attrs}>${o.pic}<span class="tx"><span class="l1"><b class="ell">${esc(o.name)}</b>${o.need || (o.at ? `<span class="ago">${agoShort(o.at)}</span>` : '')}</span><span class="l2"><span class="ell">${esc(o.line)}</span>${o.ideas ? `<span class="ideas" title="${plural(o.ideas, 'idea')}">${ICON.bulb}${o.ideas}</span>` : ''}</span></span>${o.car || ''}</div>`
+const listRow = o => `<div class="rowb${o.on ? ' on' : ''}${o.fresh ? ' fresh' : ''}${o.dim ? ' dim' : ''}" role="button" tabindex="0" draggable="${!o.still}" ${o.attrs}>${o.pic}<span class="tx"><span class="l1"><b class="ell">${esc(o.name)}</b>${o.need || (o.at ? `<span class="ago">${agoShort(o.at)}</span>` : '')}</span><span class="l2"><span class="ell">${esc(o.line)}</span>${o.ideas ? `<span class="ideas" title="${plural(o.ideas, 'idea')}">${ICON.bulb}${o.ideas}</span>` : ''}</span></span>${o.car || ''}</div>`
 const pic = (a, mark, size = 32) => `<span class="pic" style="--c:${esc(a.color)};width:${size}px;height:${size}px">${beeFace(a, Math.round(size * .82), a.status === 'error' ? 'sad' : ['sleeping', 'paused'].includes(a.status) ? 'sleep' : 'happy', mark === 'run' ? 'running' : a.status)}${MARK[mark] || ''}</span>`
 
 function kidRow(c, here) {
-  const st = agentDot(c), icon = !c.bee ? ICON.house : c.kind === 'auto' ? ICON.calendar : c.kind === 'ask' || c.kind === 'job' ? ICON.link : c.space ? ICON.branch : ICON.chat
+  const st = agentDot(c), icon = !c.bee ? ICON.house : c.kind === 'auto' ? ICON.calendar : c.kind === 'ask' || c.kind === 'job' ? ICON.link : c.space ? ICON.branch : c.engine !== (beeOfChat(c) || c).engine ? engineIcon(eng(c.engine), 13) : ICON.chat
   return `<button class="kid${here && chatId === c.id ? ' on' : ''}${chatFresh(c) ? ' fresh' : ''}" data-act="chat" data-id="${c.id}" data-chat="${c.id}" title="${esc(chatName(c))}"><span class="ki">${icon}${st ? `<i class="${st}"></i>` : ''}</span><span class="grow ell">${esc(chatName(c))}</span>${chatAt(c) ? `<span class="ago">${agoShort(chatAt(c))}</span>` : ''}<span class="mo" data-act="chat-more" data-id="${c.id}" title="More">${ICON.more}</span></button>`
 }
 function chatRow(a, sub) {
   let [k, text] = chatLine(a)
   if (sub && !k) text = chatRole(a)
-  const mine = chatsOf(a).filter(c => c.kind !== 'look'), { rows, older } = chatRows(mine, [...beeTabs, chatId, ...mine.filter(chatFresh).map(c => c.id)])
-  const here = onPage('bee') && beeId === a.id && beeFrom !== 'project', open = !beeFold[a.id], need = waitsOf(a).length, ideas = ideasOf(a.id).length
+  if (a.keeper && !k) { const at = keeperLine(); if (at) [k, text] = [WK.now ? 'run' : '', at]; else if (text === 'Nothing said yet' || String(a.soul || '').startsWith(text)) text = 'Looks after the wikis' }
+  const mine = chatsOf(a).filter(c => c.kind !== 'look' && !(a.keeper && c.kind === 'ask' && !chatWaits(c) && c.id !== chatId))          // what other bees ask the Librarian stays out of the way
+  const { rows, older } = chatRows(mine, [...beeTabs, chatId, ...mine.filter(chatFresh).map(c => c.id)])
+  const here = onPage('bee') && beeId === a.id && beeFrom !== 'project', open = !beeFold[a.id] && !(a.keeper && !mine.length), need = waitsOf(a).length, ideas = ideasOf(a.id).length
   const kids = open ? `<div class="kids">${kidRow(a, here)}${rows.map(c => kidRow(c, here)).join('')}${older.length ? `<button class="kid more" data-act="older" data-id="${a.id}">${olderOpen.has(a.id) ? 'Show less' : `Show ${older.length} older`}</button>${olderOpen.has(a.id) ? older.slice(0, 40).map(c => kidRow(c, here)).join('') : ''}` : ''}</div>` : ''
-  return listRow({ attrs: `data-act="bee-open" data-id="${a.id}" data-bee="${a.id}"${sub ? '' : ` data-key="b:${a.id}"`} title="${esc(a.name)} · ${esc(STATUS[statusOf(a)] || a.status)}"`, on: here && !open, fresh: allOf(a).some(chatFresh), dim: a.status === 'paused', pic: pic(a, k), name: a.name, line: text, need: needPill(need), at: lastAt(a), ideas, car: chevron('bee-fold', a.id, open, 'its chats') }) + kids
+  return listRow({ still: a.keeper, attrs: `data-act="bee-open" data-id="${a.id}" data-bee="${a.id}"${sub || a.keeper ? '' : ` data-key="b:${a.id}"`} title="${esc(a.name)} · ${esc(STATUS[statusOf(a)] || a.status)}"`, on: here && !open, fresh: allOf(a).some(chatFresh), dim: a.status === 'paused', pic: pic(a, k), name: a.name, line: text, need: needPill(need), at: lastAt(a), ideas, car: a.keeper && !mine.length ? '' : chevron('bee-fold', a.id, open, 'its chats') }) + kids
 }
-// Faces beside each other in the room of one picture: two, and how many more
-const faces = list => `<span class="pic many">${list.slice(0, list.length > 3 ? 2 : 3).map(a => `<i style="--c:${esc(a.color)}">${beeFace(a, 15)}</i>`).join('')}${list.length > 3 ? `<em>+${list.length - 2}</em>` : ''}</span>`
+// The faces of several bees in the room of one picture, two by two
+const faces = list => `<span class="pic many n${Math.min(list.length, 4)}">${list.slice(0, 4).map(a => beeFace(a, 14)).join('')}</span>`
 function squadRow(lead) {
   const team = Team.teamOf(S.agents, lead.id), layers = Team.layersOf(S.agents, lead.id).flat(), here = onPage('bee') && team.some(m => m.id === beeId), open = sqFold[lead.id] === undefined ? here || team.some(m => statusOf(m) === 'running' || waitsOf(m).length) : !sqFold[lead.id]
   const run = team.filter(m => statusOf(m) === 'running')
@@ -102,14 +156,14 @@ function roomRow(r) {
   return listRow({ attrs: `data-act="room-open" data-id="${r.id}" data-room="${r.id}" data-key="r:${r.id}"`, on: R.open && R.cur === r.id, fresh: R.unread[r.id] > 0, pic: roomPic(r), name: r.name, line: r.last || [r.queen && 'Queen', ...roomBees(r).map(a => a.name)].filter(Boolean).join(', ') || 'No bees in it yet', need: needPill(r.asks.length), at: r.lastAt || r.createdAt })
 }
 const roomBusyNow = r => r.status === 'running' || r.pending.length || roomBusy(r).length
-const roomPic = r => { const b = roomBees(r), q = r.queen ? [`<i style="--c:#F6C86B">${queenSvg(16)}</i>`] : [], n = q.length + b.length, mark = r.asks.length ? MARK.ask : roomBusyNow(r) ? MARK.run : ''
-  if (n < 2) return `<span class="pic" style="--c:${r.queen ? '#F6C86B' : b[0] ? esc(b[0].color) : '#8c959f'}">${r.queen ? queenSvg(27) : b[0] ? beeFace(b[0], 26) : ICON.users}${mark}</span>`
-  return `<span class="pic many">${[...q, ...b.map(a => `<i style="--c:${esc(a.color)}">${beeFace(a, 15)}</i>`)].slice(0, n > 3 ? 2 : 3).join('')}${n > 3 ? `<em>+${n - 2}</em>` : ''}${mark}</span>` }
+const roomPic = (r, still) => { const b = roomBees(r), own = queens(r), mark = still ? '' : r.asks.length ? MARK.ask : roomBusyNow(r) ? MARK.run : '', all = [...(r.queen ? [queenSvg(14)] : []), ...b.map(a => beeFace(a, 14))]
+  if (own || all.length < 2) return `<span class="pic" style="--c:${r.queen ? '#F6C86B' : b[0] ? esc(b[0].color) : '#8c959f'}">${r.queen ? queenSvg(27) : b[0] ? beeFace(b[0], 26) : ICON.users}${mark}</span>`
+  return `<span class="pic many n${Math.min(all.length, 4)}">${all.slice(0, 4).join('')}${mark}</span>` }
 
 // ───────── The list ─────────
 let sideFold = saved('side-fold', {}), listQ = null          // what the bees are filtered by; null when the field is not open
 const sideHead = (k, label, tools) => { setHtml($(`#side-${k}-h`), `<button class="side-t" data-act="side-fold" data-k="${k}">${label}<span class="caret${sideFold[k] ? ' shut' : ''}">${ICON.caret}</span></button><span class="grow"></span>${tools}`); $(`#side-${k}`).hidden = !!sideFold[k] }
-// Every row that has a place in the order: a bee or a squad, or a group
+// Every row of the list of bees that has a place in the order: a bee or a squad
 function sideItems() {
   const done = new Set(), out = []
   for (const a of S.agents) {
@@ -119,28 +173,50 @@ function sideItems() {
     const lead = team[0]
     out.push({ key: 'b:' + lead.id, name: team.length > 1 ? squadNameOf(lead) : lead.name, t: Math.max(...team.map(lastAt)), hot: team.some(m => waitsOf(m).length || statusOf(m) === 'running'), team, need: team.reduce((n, m) => n + waitsOf(m).length, 0), fresh: team.some(m => allOf(m).some(chatFresh)) })
   }
-  for (const r of R.rooms) out.push({ key: 'r:' + r.id, name: r.name, t: r.lastAt || r.createdAt || 0, hot: r.asks.length > 0 || roomBusyNow(r), room: r, need: r.asks.length, fresh: R.unread[r.id] > 0 })
   return out
 }
-let shownNow = { pinned: [], list: [] }
+// The groups have a list of their own below the bees; they keep the same order and pins, but go into no folder
+function roomItems() {
+  const out = []
+  for (const r of R.rooms.filter(r => !queens(r))) out.push({ key: 'r:' + r.id, name: r.name, t: r.lastAt || r.createdAt || 0, hot: r.asks.length > 0 || roomBusyNow(r), room: r, need: r.asks.length, fresh: R.unread[r.id] > 0 })
+  return out
+}
+// Queen has a section of her own on top, also before anybody has talked to her: she leads every bee, so she is not one row among them
+const queens = r => !!(r.main && r.queen), queenRoom = () => R.rooms.find(queens)
+function renderQueen() {
+  const r = queenRoom(), run = r && roomBusyNow(r), busy = r ? [...new Set([...r.pending.map(p => p.name), ...roomBusy(r).map(a => a.name)])] : []
+  const line = !r ? '' : r.asks.length ? 'Has something for you to decide' : r.status === 'running' ? 'Thinking…' : busy.length ? `Waiting for ${busy.join(', ')}` : r.last
+  sideHead('queen', 'Queen', r ? `<button class="ib hov" data-act="queen-more" title="More">${ICON.more}</button>` : '')
+  setHtml($('#side-queen'), listRow({ still: true, attrs: `data-act="queen-room"${r ? ` data-room="${r.id}"` : ''} title="Queen leads every bee: tell her what you want, and she hands out the work"`, on: !!r && R.open && R.cur === r.id, fresh: !!r && R.unread[r.id] > 0,
+    pic: `<span class="pic" style="--c:#F6C86B">${queenSvg(27, 'happy', run ? 'running' : '')}${r && r.asks.length ? MARK.ask : run ? MARK.run : ''}</span>`, name: 'Queen', line: line || 'Say what you want, she hands out the work', need: needPill(r ? r.asks.length : 0), at: r && r.last ? r.lastAt : 0 }) + (S.keeper ? chatRow(S.keeper) : ''))
+}
+let shownNow = { pinned: [], list: [] }, shownRooms = shownNow
+const shownFor = key => (key.startsWith('r:') ? shownRooms : shownNow)
 function renderChats() {
   if (R.renaming && $('#room-rename')) return
   if (dragRow) return          // the list holds still while something is dragged over it
+  renderQueen()
   const L = S.side, items = sideItems(), by = new Map(items.map(i => [i.key, i])), q = (listQ || '').trim().toLowerCase()
-  sideHead('chats', 'Bees', `<button class="ib hov" data-act="side-opt" title="Order and folding">${ICON.sliders}</button><button class="ib${listQ === null ? '' : ' on'}" data-act="side-find" title="Find a bee, group or chat">${ICON.search}</button><button class="ib" data-act="bee-add" title="New bee, group or folder">${ICON.plus}</button>`)
+  sideHead('chats', 'Bees', `<button class="ib hov" data-act="side-opt" title="Order and folding">${ICON.sliders}</button><button class="ib${listQ === null ? '' : ' on'}" data-act="side-find" title="Find a bee, group or chat">${ICON.search}</button><button class="ib" data-act="bee-add" title="New bee or folder">${ICON.plus}</button>`)
   sideHead('projects', 'Projects', `<button class="ib" data-act="project-new" title="Add a project folder">${ICON.plus}</button>`)
   $('#side-q').hidden = listQ === null || !!sideFold.chats
-  renderProjects()
-  const row = k => { const i = by.get(k); return i.room ? roomRow(i.room) : i.team.length > 1 ? squadRow(i.team[0]) : chatRow(i.team[0]) }
+  renderProjects(); renderGroups(q)
+  const row = k => { const i = by.get(k); return i.team.length > 1 ? squadRow(i.team[0]) : chatRow(i.team[0]) }
   if (q) {
-    const hit = i => (i.name + ' ' + (i.team || []).flatMap(allOf).map(c => c.name + ' ' + chatName(c)).join(' ')).toLowerCase().includes(q), got = items.filter(hit).sort((a, b) => b.t - a.t)
-    return setHtml($('#side-chats'), got.map(i => row(i.key)).join('') || '<div class="side-empty">Nothing by that name</div>')
+    const hit = i => (i.name + ' ' + i.team.flatMap(allOf).map(c => c.name + ' ' + chatName(c)).join(' ')).toLowerCase().includes(q), got = items.filter(hit).sort((a, b) => b.t - a.t)
+    return setHtml($('#side-chats'), got.map(i => row(i.key)).join('') || ($('#side-rooms').innerHTML ? '' : '<div class="side-empty">Nothing by that name</div>'))
   }
   shownNow = Side.arrange(L, items)
-  const block = x => (x.folder ? folderRow(x, by) + (dirFold[x.folder.id] ? '' : `<div class="in" data-in="${x.folder.id}">${x.kids.map(k => row(k.key)).join('') || `<button class="add-in" data-act="dir-fill" data-id="${x.folder.id}">${ICON.plus}Add bees or group chats</button>`}</div>`) : row(x.key))
+  const block = x => (x.folder ? folderRow(x, by) + (dirFold[x.folder.id] ? '' : `<div class="in" data-in="${x.folder.id}">${x.kids.map(k => row(k.key)).join('') || `<button class="add-in" data-act="dir-fill" data-id="${x.folder.id}">${ICON.plus}Add bees</button>`}</div>`) : row(x.key))
   setHtml($('#side-chats'), (shownNow.pinned.length ? `<div class="pin-h">Pinned</div>${shownNow.pinned.map(block).join('')}<div class="pin-h">Everything else</div>` : '') + shownNow.list.map(block).join('')
-    + (R.rooms.some(r => r.main) || R.rooms.length ? '' : `<div class="rowb" role="button" tabindex="0" data-act="queen-room"><span class="pic" style="--c:#F6C86B">${queenSvg(27)}</span><span class="tx"><span class="l1"><b class="ell">Chat with Queen</b></span><span class="l2"><span class="ell">She hands work to the bees</span></span></span></div>`)
     + (S.agents.length ? '' : `<button class="add-in" data-act="hatch">${ICON.plus}New bee</button>`))
+}
+function renderGroups(q) {
+  const items = roomItems(), by = new Map(items.map(i => [i.key, i])), row = x => roomRow(by.get(x.key).room)
+  sideHead('rooms', 'Groups', `<button class="ib" data-act="group-new" title="New group">${ICON.plus}</button>`)
+  if (q) return setHtml($('#side-rooms'), items.filter(i => i.name.toLowerCase().includes(q)).sort((a, b) => b.t - a.t).map(row).join(''))
+  shownRooms = Side.arrange({ ...S.side, folders: [] }, items)
+  setHtml($('#side-rooms'), [...shownRooms.pinned, ...shownRooms.list].map(row).join('') || `<button class="add-in" data-act="group-new">${ICON.plus}New group</button>`)
 }
 const renderRooms = () => renderChats()
 
@@ -149,8 +225,8 @@ const DIR_ICONS = ['layers', 'folder', 'star', 'heart', 'briefcase', 'megaphone'
 const dirPic = (f, size = 32) => `<span class="pic dir" style="width:${size}px;height:${size}px${f.color ? `;--c:${f.color}` : ''}"${f.color ? ' data-tint' : ''}>${ICON[f.icon] || ICON.layers}</span>`
 const dirById = id => S.side.folders.find(f => f.id === id)
 function folderRow(x, by) {
-  const f = x.folder, kids = x.kids.map(k => by.get(k.key)), shut = !!dirFold[f.id], n = kids.reduce((s, i) => s + (i.team ? i.team.length : 1), 0)
-  return `<div class="rowb dir${shut && kids.some(i => i.fresh) ? ' fresh' : ''}" role="button" tabindex="0" draggable="true" data-act="dir-fold" data-id="${f.id}" data-dir="${f.id}" data-key="${x.key}">${dirPic(f)}<span class="tx"><span class="l1"><b class="ell">${esc(f.name)}</b>${needPill(kids.reduce((s, i) => s + i.need, 0))}</span><span class="l2"><span class="ell">${kids.some(i => i.room) ? plural(n, 'item') : plural(n, 'bee')}</span></span></span>${chevron('dir-fold', f.id, !shut, 'what is in it')}</div>`
+  const f = x.folder, kids = x.kids.map(k => by.get(k.key)), shut = !!dirFold[f.id], n = kids.reduce((s, i) => s + i.team.length, 0)
+  return `<div class="rowb dir${shut && kids.some(i => i.fresh) ? ' fresh' : ''}" role="button" tabindex="0" draggable="true" data-act="dir-fold" data-id="${f.id}" data-dir="${f.id}" data-key="${x.key}">${dirPic(f)}<span class="tx"><span class="l1"><b class="ell">${esc(f.name)}</b>${needPill(kids.reduce((s, i) => s + i.need, 0))}</span><span class="l2"><span class="ell">${plural(n, 'bee')}</span></span></span>${chevron('dir-fold', f.id, !shut, 'what is in it')}</div>`
 }
 async function saveSide(l) { if (l === S.side) return; S.side = l; renderChats(); const r = await call('sideSave', l); if (r && r.folders) S.side = r }
 // One dialog for a new folder, a new name and a new icon
@@ -181,7 +257,7 @@ async function dirFill(id) {
   const f = dirById(id), list = sideItems().filter(i => !f.keys.includes(i.key))
   if (!list.length) return toast('Everything is in it already')
   const got = new Set()
-  const r = await popup(`<h3>Add to ${esc(f.name)}</h3><div class="pick">${list.map(i => { const from = Side.folderOf(S.side, i.key); return `<label>${i.room ? roomPic(i.room) : i.team.length > 1 ? faces(i.team) : pic(i.team[0], '', 24)}<span class="grow"><b class="ell">${esc(i.name)}</b>${from ? `<span class="sub ell">In ${esc(from.name)}</span>` : ''}</span><input type="checkbox" data-k="${i.key}"></label>` }).join('')}</div><div class="acts"><span class="grow"></span><button type="button" class="btn ghost" data-v="">Cancel</button><button type="button" class="btn primary" data-v="ok" disabled>Move</button></div>`, d => d.addEventListener('change', e => { const k = e.target.dataset.k; if (k) { if (e.target.checked) got.add(k); else got.delete(k) } const b = d.querySelector('.btn.primary'); b.disabled = !got.size; b.textContent = got.size ? `Move (${got.size})` : 'Move' }))
+  const r = await popup(`<h3>Add to ${esc(f.name)}</h3><div class="pick">${list.map(i => { const from = Side.folderOf(S.side, i.key); return `<label>${i.team.length > 1 ? faces(i.team) : pic(i.team[0], '', 24)}<span class="grow"><b class="ell">${esc(i.name)}</b>${from ? `<span class="sub ell">In ${esc(from.name)}</span>` : ''}</span><input type="checkbox" data-k="${i.key}"></label>` }).join('')}</div><div class="acts"><span class="grow"></span><button type="button" class="btn ghost" data-v="">Cancel</button><button type="button" class="btn primary" data-v="ok" disabled>Move</button></div>`, d => d.addEventListener('change', e => { const k = e.target.dataset.k; if (k) { if (e.target.checked) got.add(k); else got.delete(k) } const b = d.querySelector('.btn.primary'); b.disabled = !got.size; b.textContent = got.size ? `Move (${got.size})` : 'Move' }))
   if (r && r.v === 'ok') saveSide([...got].reverse().reduce((l, k) => Side.move(l, k, { folder: id }, shownNow), S.side))
 }
 function dirMenu(e, id) {
@@ -189,7 +265,7 @@ function dirMenu(e, id) {
   if (!f) return
   const rows = (pinned ? shownNow.pinned : shownNow.list).map(x => x.key), i = rows.indexOf(key), shift = d => saveSide(Side.move(S.side, key, { by: rows[i + d], after: d > 0 }, shownNow))
   showCtx(e, [
-    pinItem(key), { label: 'New bee', icon: ICON.plus, run: () => openNew({ folder: id }) }, { label: 'Add bees or group chats…', icon: ICON.newFolder, run: () => dirFill(id) }, { label: 'Change icon…', icon: ICON.palette, run: () => dirDialog('icon', id) }, { label: 'Rename folder…', icon: ICON.edit, run: () => dirDialog('rename', id) }, '-',
+    pinItem(key), { label: 'New bee', icon: ICON.plus, run: () => openNew({ folder: id }) }, { label: 'Add bees…', icon: ICON.newFolder, run: () => dirFill(id) }, { label: 'Change icon…', icon: ICON.palette, run: () => dirDialog('icon', id) }, { label: 'Rename folder…', icon: ICON.edit, run: () => dirDialog('rename', id) }, '-',
     !pinned && i > 0 && { label: 'Move up', icon: ICON.up, run: () => shift(-1) }, !pinned && i < rows.length - 1 && { label: 'Move down', icon: ICON.down, run: () => shift(1) }, '-',
     { label: 'Delete folder', icon: ICON.trash, danger: true, run: () => { if (!f.keys.length || confirm(`Delete the folder ${f.name}?\n\nWhat is in it goes back to the list. No bee and no chat is deleted.`)) saveSide(Side.drop(S.side, id)) } },
   ])
@@ -201,9 +277,9 @@ const keyOf = id => { const t = Team.teamOf(S.agents, id); return 'b:' + (t[0] |
 // ───────── Dragging a row ─────────
 // The middle half of a folder takes the row in, the quarters above and below put it beside. On any other row it is the upper or the lower half
 let dragRow = '', dropAt = null
-const dropClear = () => { document.querySelectorAll('#side-chats .into, #side-chats .above, #side-chats .below').forEach(x => x.classList.remove('into', 'above', 'below')); dropAt = null }
+const dropClear = () => { document.querySelectorAll('#side-a :is(.into, .above, .below)').forEach(x => x.classList.remove('into', 'above', 'below')); dropAt = null }
 document.addEventListener('dragstart', e => {
-  const row = e.target.closest && e.target.closest('#side-chats [data-key]')
+  const row = e.target.closest && e.target.closest('#side-a [data-key]')
   if (!row || listQ) return
   dragRow = row.dataset.key; closeCtx()
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('application/x-hive-row', dragRow)
@@ -211,7 +287,7 @@ document.addEventListener('dragstart', e => {
 })
 document.addEventListener('dragover', e => {
   if (!dragRow || !e.target.closest) return
-  const out = e.target.closest('#side-out'), row = e.target.closest('#side-chats [data-key]'), box = e.target.closest('#side-chats [data-in]')
+  const out = e.target.closest('#side-out'), over = e.target.closest('#side-a [data-key]'), row = over && shownFor(over.dataset.key) === shownFor(dragRow) ? over : null, box = e.target.closest('#side-chats [data-in]')
   $('#side-out').classList.toggle('over', !!out)
   let at = null, el = null, how = ''
   if (out) at = { folder: '' }
@@ -220,7 +296,7 @@ document.addEventListener('dragover', e => {
     if (dir && !dragRow.startsWith('f:') && y > .25 && y < .75) { at = { folder: dir }; how = 'into' }
     else if (!(inside && dragRow.startsWith('f:'))) { at = { folder: inside ? inside.dataset.in : '', by: row.dataset.key, after: y >= .5 }; how = y >= .5 ? 'below' : 'above' }
     el = row
-  } else if (box && !row && !dragRow.startsWith('f:') && !box.querySelector('[data-key]')) { at = { folder: box.dataset.in }; el = box; how = 'into' }
+  } else if (box && !row && !/^[fr]:/.test(dragRow) && !box.querySelector('[data-key]')) { at = { folder: box.dataset.in }; el = box; how = 'into' }
   if (at) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
   if (el && el.classList.contains(how)) { dropAt = at; return }
   dropClear(); dropAt = at
@@ -231,7 +307,7 @@ document.addEventListener('drop', e => {
   e.preventDefault()
   const k = dragRow, at = dropAt
   dragRow = ''
-  saveSide(Side.move(S.side, k, at, shownNow))
+  saveSide(Side.move(S.side, k, at, shownFor(k)))
 })
 document.addEventListener('dragend', () => { if (!dragRow && $('#side-out').hidden) return; dragRow = ''; dropClear(); $('#side-out').hidden = true; $('#side-out').classList.remove('over'); renderChats() })
 
@@ -280,7 +356,7 @@ function sideSplit() {
   if (line._on) return
   line._on = true
   line.addEventListener('pointerdown', e => { line.setPointerCapture(e.pointerId); e.preventDefault() })
-  line.addEventListener('pointermove', e => { if (line.hasPointerCapture(e.pointerId)) { const top = a.getBoundingClientRect().top, all = $('#side').getBoundingClientRect().bottom - top; line._h = Math.max(88, Math.min(all - 120, e.clientY - top)); set(line._h) } })
+  line.addEventListener('pointermove', e => { if (line.hasPointerCapture(e.pointerId)) { const top = a.getBoundingClientRect().top, all = $('#side').getBoundingClientRect().bottom - top; line._h = Math.max(190, Math.min(all - 120, e.clientY - top)); set(line._h) } })
   line.addEventListener('lostpointercapture', () => { if (line._h) keep('side-split', line._h) })
   line.addEventListener('dblclick', () => { line._h = 0; keep('side-split', 0); set(0) })
 }
@@ -296,7 +372,7 @@ const SIDE_ACT = {
   'side-fold': el => { const k = el.dataset.k; sideFold[k] = !sideFold[k]; keep('side-fold', sideFold); sideSplit(); renderChats() },
   'side-find': () => { listQ = listQ === null ? '' : null; renderChats(); if (listQ !== null) { $('#side-qi').value = ''; $('#side-qi').focus() } },
   'side-opt': el => {
-    const by = (k, label) => ({ label, icon: S.side.sort === k ? ICON.check : '', run: () => saveSide({ ...S.side, sort: k, order: k === 'manual' && !S.side.order.length ? shownNow.list.map(x => x.key) : S.side.order }) }), all = shut => { for (const a of S.agents) beeFold[a.id] = shut; saveChats(); renderChats() }
+    const by = (k, label) => ({ label, icon: S.side.sort === k ? ICON.check : '', run: () => saveSide({ ...S.side, sort: k, order: k === 'manual' && !S.side.order.length ? [...shownNow.list, ...shownRooms.list].map(x => x.key) : S.side.order }) }), all = shut => { for (const a of S.agents) beeFold[a.id] = shut; saveChats(); renderChats() }
     showCtx(under(el), [{ head: 'Sort by' }, by('recent', 'Needs you, then recent'), by('name', 'Name'), by('manual', 'My own order'), '-', { label: 'Fold every bee', run: () => all(true) }, { label: 'Unfold every bee', run: () => all(false) }])
   },
   'bee-open': el => { beeFrom = ''; openLast(el.dataset.id) },

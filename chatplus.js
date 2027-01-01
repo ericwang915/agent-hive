@@ -12,13 +12,13 @@ function memoryEntry(e) {
   return n
 }
 function emptyChat() {
-  const bee = find1(beeId1()) || A, about = String(bee.soul || '').split('\n').map(l => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) || `Ask ${A.name} anything. It remembers what matters across its chats.`
+  const bee = find1(beeId1()) || A, about = bee.keeper ? 'Ask what the wikis know, hand over a link or a text to keep, or say what is wrong on a page.' : String(bee.soul || '').split('\n').map(l => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) || `Ask ${A.name} anything. It remembers what matters across its chats.`
   tl.innerHTML = `<div id="empty" style="--c:${esc(A.color)}"><div class="face">${beeFace(A, 46, 'happy', 'idle')}</div><b class="round">${A.bee ? `Start a chat with ${esc(A.name)}` : esc(A.name)}</b><div>${esc(about)}</div></div>`
   drawMarks()
 }
 async function reloadLog() {
   const p = await hive.call('log', ID)
-  tl.innerHTML = ''; sent.length = 0; undone.clear(); STEPS.length = 0; older = 0
+  tl.innerHTML = ''; sent.length = 0; undone.clear(); STEPS.length = 0; lost.clear(); older = 0
   if (p && p.entries && p.entries.length) addPage(p); else emptyChat()
   renderAll(); toBottom()
 }
@@ -158,9 +158,21 @@ async function forkAt(t) {
   const r = await call('fork', ID, t || 0)
   if (r) openChat(r.id, r.text)
 }
+// A good answer goes into a wiki, with the question it answers: one at once, or a choice of them
+async function keepIn(step, btn) {
+  const list = await call('wikisOf', ID)
+  if (!Array.isArray(list)) return
+  if (!list.length) return toast('This bee has no wiki. Give it one on the Wiki page')
+  let q = step; while (q && !q.matches('.step.user')) q = q.previousElementSibling
+  const keep = async w => { if (await call('wikiKeep', ID, w.id, q ? q._text || '' : '', step._text || '')) toast(`Kept in ${w.name}. The Librarian works it in`) }
+  const r = btn.getBoundingClientRect()
+  popMenu(r.left, r.bottom + 4, list.map(w => ({ label: `Keep in ${w.name}`, icon: ICON.book, run: () => keep(w) })))
+}
 // Another chat, in the main window when this page sits in it
 const openChat = (id, text) => (EMBED ? parent.postMessage({ hive: 'open', id, text: text || '' }, '*') : hive.call('openWindow', id))
 $('#pane-chat').addEventListener('click', async e => {
+  const wiki = e.target.closest('a[href^="#wiki/"]')
+  if (wiki) { e.preventDefault(); const [, id, p] = wiki.getAttribute('href').split('/').map(decodeURIComponent); return void call('wikiGo', id, p) }
   const u = e.target.closest('[data-ua]'), m = e.target.closest('[data-undo]'), o = e.target.closest('[data-open]')
   if (o) return openChat(o.dataset.open)
   if (m) { const n = m.closest('.memline'); return void call('memUndo', ID, n.dataset.key, n.dataset.oid, n.dataset.op) }
@@ -172,6 +184,7 @@ $('#pane-chat').addEventListener('click', async e => {
   else if (k === 'more') { step.querySelector('.u-box').classList.remove('clip'); u.remove() }
   else if (k === 'quote') quote(String(step._text || '').slice(0, 1200))
   else if (k === 'top') { let n = step; while (n && !n.matches('.step.user')) n = n.previousElementSibling; if (n) jumpTo(n) }
+  else if (k === 'keep') keepIn(step, u)
   else if (k === 'fork') forkAt(t)
   else if (k === 'forkall') forkAt(0)
   else if (A.status === 'running' || A.status === 'paused') toast('Stop this round first')

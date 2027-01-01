@@ -1,6 +1,6 @@
 // Pure logic: engines and command lines, scheduling, output parsing, relay planning, git / worktree helpers. No Electron dependency.
 'use strict'
-const fs = require('fs'), path = require('path'), { execFile, execFileSync } = require('child_process')
+const fs = require('fs'), os = require('os'), path = require('path'), { execFile, execFileSync } = require('child_process')
 const Team = require('./team')
 const { upIds } = Team, bt = require('./beetools'), web = require('./browsertools'), SAYS = { ...bt.SAYS, ...web.SAYS }
 
@@ -10,7 +10,7 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bee'
 // The folder of a new bee: its name in any language, numbered when there is one already
-const KEPT = new Set(['memory', 'skills'])
+const KEPT = new Set(['memory', 'skills', 'wiki', 'librarian'])
 function folderFor(name, taken) {
   const base = String(name || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'bee'
   let n = base, i = 2
@@ -27,7 +27,9 @@ const HEADLESS_OFF = 'Artifact,ArtifactComments,ArtifactData,ExitPlanMode,ListAg
 const BEE_IS = 'You are running as a "bee" inside Agent Hive, a desktop app that runs several coding agents side by side. The other bees are separate agents in their own folders'
 const BEE_SYS = BEE_IS + '; your tools cannot see or reach them. To pass something to another bee, write @Name followed by exactly what you need from it, on a line of its own in your reply: Agent Hive delivers it when the two of you share a group. Schedules are set in the Agent Hive app.'
 // The same for a bee that has the app's own tools
-const BEE_TOOLS_SYS = BEE_IS + '. You have tools for Agent Hive itself (the "hive" server): remember and forget for your long-term memory, task for your task list, automation for work at set times, ask_user when only the user can decide, ask_bee and hand_off to reach another bee, chats for your other conversations with the user. When the user corrects you or tells you a lasting preference, call remember right then, in the same round. Use hand_off or automation only when asked to. In a group you can also write @Name followed by exactly what you need from that bee, on a line of its own: Agent Hive delivers it.'
+const BEE_TOOLS_SYS = BEE_IS + '. You have tools for Agent Hive itself (the "hive" server): remember and forget for your long-term memory, task for your task list, automation for work at set times, ask_user when only the user can decide, ask_bee and hand_off to reach another bee, chats for your other conversations with the user, wiki to look things up in the wikis you were given. When the user corrects you or tells you a lasting preference, call remember right then, in the same round. Use hand_off or automation only when asked to. In a group you can also write @Name followed by exactly what you need from that bee, on a line of its own: Agent Hive delivers it.'
+// The Librarian reaches the wikis through its tool alone. One that answers another bee cannot look at files either, or it could tell what that bee was not given
+const KEEPER_OFF = 'Bash,Edit,Write,NotebookEdit'
 // Added for a bee that has the built-in browser
 const BROWSER_SYS = ' You also have a web browser of your own, shown to the user beside this chat: the browser_ tools of the same server. Use it to look at pages, try out what you build on localhost and do things on sites. Sign-ins, captchas and payments go to the user with browser_handoff.'
 // An MCP server's tools are named mcp__<server>__<tool>; disallowing "mcp__<server>" removes all of them from the session
@@ -49,7 +51,7 @@ const ENGINES = {
     label: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', url: 'https://code.claude.com/docs/en/setup', models: ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
     // Until Claude Code has said which it has (models.js). Exact versions, so the button says what runs; the aliases opus / sonnet / haiku / fable still work when typed
     names: { 'claude-opus-5-6': 'Opus 5.6', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-6': 'Sonnet 5.6', 'claude-haiku-5-5': 'Haiku 5.5' }, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a), ...(a.effort ? ['--effort', a.effort] : []),
+    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.keeper ? [KEEPER_OFF, ...(a.from ? ['Read,Glob,Grep'] : [])] : []), ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a), ...(a.effort ? ['--effort', a.effort] : []),
       // ctx.mcp: the app's own server, with the bee's tools (ctx.tools) and the approval card. The card is used always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
       // waits for an OK. Such a bee cannot skip permissions outright: with full access the app allows everything but the browser itself
       ...(a.permission === 'full' && !card(a, ctx) ? ['--dangerously-skip-permissions']
@@ -98,17 +100,41 @@ const ENGINES = {
       ...(a.kind === 'look' ? ['--mode', 'plan'] : a.permission === 'full' ? ['--dangerously-skip-permissions'] : ['--mode', 'accept-edits']),
       ...(a.sessionId ? ['--conversation', a.sessionId] : [])],
   },
-  // DeepSeek Harness. The model comes from its own configuration; "--" keeps a prompt that starts with a dash from being read as an option
+  // DeepSeek Harness, after its 0.4.1. Without a choice here the model comes from its own configuration; "--" keeps a prompt that starts with a dash from being read as an option
   dsh: {
-    label: 'DeepSeek Harness', cmd: 'dsh', models: [], noModel: true,
-    args: (a, p) => ['--profile', 'headless', '--json', '--permission-mode', a.permission === 'full' ? 'danger-full-access' : 'workspace-write', '--approval-policy', 'never',
+    label: 'DeepSeek Harness', cmd: 'dsh', install: 'npm install -g @deepseek-ai/dsh', url: 'https://github.com/deepseek-ai/deepseek-harness', key: 'put a line DEEPSEEK_API_KEY=your-key in the file ~/.dsh/.env',
+    models: ['deepseek-flash', 'deepseek-v4-pro'], names: { 'deepseek-flash': 'DeepSeek V4.1 Flash', 'deepseek-v4-pro': 'DeepSeek V4 Pro' }, efforts: ['off', 'low', 'high', 'max'],
+    args: (a, p) => ['--profile', 'headless', ...(a.model || a.effort ? ['--patch', dshPatch(a.model || 'deepseek-flash', a.effort)] : []),          // its own options first, then those of the profile
+      '--json', '--permission-mode', a.kind === 'look' ? 'read-only' : a.permission === 'full' ? 'danger-full-access' : 'workspace-write', '--approval-policy', 'never',
       ...(a.sessionId ? ['--session-id', a.sessionId] : []), '--', p],
+  },
+  // These two speak the Agent Client Protocol: acp.js runs, and it runs them (node). asks: what they want an OK for comes to the app as a card
+  // Hermes lets every command through when nobody seems to be there, unless it is told that somebody is
+  hermes: {
+    label: 'Hermes', cmd: 'hermes', node: true, asks: true, install: 'curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash', url: 'https://github.com/NousResearch/hermes-agent', key: 'run `hermes setup` once in Terminal', models: [],
+    args: (a, p) => acp(a, p, { args: ['acp'], ...(a.sessionId ? { session: a.sessionId } : {}), ...(a.model ? { model: a.model } : {}), perm: a.permission === 'full' || a.permission === 'ask' ? a.permission : 'safe', env: a.permission === 'full' ? { HERMES_YOLO_MODE: '1' } : { HERMES_INTERACTIVE: '1' } }),
+  },
+  // OpenClaw works in its own Gateway (away): with the model and under the rules set there, so a permission level here would promise what it cannot keep
+  openclaw: {
+    label: 'OpenClaw', cmd: 'openclaw', node: true, asks: true, away: true, noModel: true, install: 'npm install -g openclaw@latest', url: 'https://docs.openclaw.ai', key: 'run `openclaw onboard` once in Terminal', models: [],
+    args: (a, p) => acp(a, p, { args: ['acp'], key: ['--session', 'acp-bridge:hive-'], ...(a.sessionId ? { session: a.sessionId } : {}), perm: 'ask', hint: 'Its Gateway has to be running: openclaw gateway start' }),
   },
   custom: { label: 'Custom command', cmd: '', template: '' },
 }
+function acp(a, p, cfg) {
+  const e = ENGINES[a.engine]
+  return [path.join(__dirname, 'acp.js'), JSON.stringify({ cmd: binOf(e), name: e.label, ...cfg }), p]
+}
 
 // The CLIs that can be told to only read (a look around, kind 'look', uses that); the others would be free to write
-const READS = ['claude', 'codex', 'gemini', 'antigravity']
+const READS = ['claude', 'codex', 'gemini', 'antigravity', 'dsh']
+// dsh has no option for the model: it is a line of its configuration, and a file laid over that says another one for this run. JSON is YAML too
+function dshPatch(model, effort) {
+  const dir = path.join(os.tmpdir(), 'agent-hive'), file = path.join(dir, `dsh-${[model, effort].filter(Boolean).join('-').replace(/[^\w.-]/g, '_')}.yml`)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(file, JSON.stringify([{ id: 'agent-default-model', config: { provider: 'deepseek-official', model, ...(effort ? { reasoningEffort: effort } : {}) } }]))
+  return file
+}
 
 // Templates are split on whitespace and never go through a shell; {prompt} is replaced by the prompt, or appended if absent
 function templateArgs(tpl, prompt) {
@@ -126,6 +152,8 @@ const binOf = (e, PATH) => [e.cmd, ...(e.alt || [])].find(c => onPath(c, PATH)) 
 function command(a, prompt, ctx) {
   const e = ENGINES[a.engine]
   if (!e) throw new Error('Unknown engine: ' + a.engine)
+  if (e.node && !onPath(binOf(e))) throw new Error(`The ${e.cmd} command was not found on this Mac. ${howTo(a.engine)}`)
+  if (e.node) return { cmd: process.execPath, args: e.args(a, prompt, ctx), node: true }
   if (e.args) return { cmd: binOf(e), args: e.args(a, prompt, ctx), ...(e.env ? { env: e.env } : {}) }
   const out = templateArgs(a.template || e.template, prompt)
   return { cmd: out[0], args: out.slice(1) }
@@ -136,7 +164,7 @@ function howTo(id) {
   const e = ENGINES[id]
   if (!e || !(e.install || e.url)) return ''
   const how = e.install ? `run this in Terminal: ${e.install}${e.url ? ` (more: ${e.url})` : ''}` : `see ${e.url}`
-  return `To install ${e.label}, ${how}. Then run \`${binOf(e)}\` once in Terminal to sign in, and try again`
+  return `To install ${e.label}, ${how}. Then ${e.key || `run \`${binOf(e)}\` once in Terminal to sign in`}, and try again`
 }
 const cmdOf = a => { const e = ENGINES[a.engine] || {}; return e.args ? binOf(e) : String(a.template || e.template || '').trim().split(/\s+/)[0] || '' }
 const validModel = s => s === '' || s == null || (/^[\w.:/[\]=,-]+$/.test(s) && !s.startsWith('-'))
@@ -184,8 +212,8 @@ function usageOf(o) {
   if (!o) return null
   // Antigravity reports each step; its closing total covers the whole conversation, earlier rounds included, so it is not counted
   if (o.event === 'step_update') { const s = (o.step_update || {}).usage; return s ? { tin: num(s.input_tokens) + num(s.cache_read_tokens), tout: num(s.output_tokens), usd: 0 } : null }
-  // DeepSeek Harness reports each step
-  if (o.type === 'status' && o.phase === 'step_end' && o.usage) return { tin: num(o.usage.inputTokens), tout: num(o.usage.outputTokens), usd: 0 }
+  // DeepSeek Harness reports each step; what came from its cache is not part of inputTokens
+  if (o.type === 'status' && o.phase === 'step_end' && o.usage) return { tin: num(o.usage.inputTokens) + num(o.usage.cacheReadTokens) + num(o.usage.cacheWriteTokens), tout: num(o.usage.outputTokens), usd: 0 }
   if (o.type !== 'result' && o.type !== 'turn.completed') return null
   const u = o.usage || o.stats || {}
   // Codex's cached_input_tokens are already part of its input_tokens
@@ -196,7 +224,7 @@ function usageOf(o) {
 
 // A saved session the CLI cannot pick up again: its record is damaged (often after a run that ended badly: stopped halfway, out of quota) or gone.
 // Every resume of it fails the same way, so the run starts a new session instead
-const BROKEN_SESSION = /no message found with message|system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified/i
+const BROKEN_SESSION = /no message found with message|system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified|^session "[^"]+" (does not exist|was recorded in|recorded no working directory|runs under agent preset)/im
 const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
 
 // Claude Code's sign-in was turned away: its login expired, was revoked or replaced, or another claude process was renewing it at that moment.
@@ -204,8 +232,25 @@ const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
 const AUTH_FAILED = /failed to authenticate|api error:\s*401\b|invalid bearer token|invalid api key|oauth (access )?token (has expired|revoked|is invalid)|login expired|login reached its time limit|could not refresh your login|please run \/login|^\s*not logged in/im
 const authFailed = text => AUTH_FAILED.test(String(text || ''))
 function signInWhy(text) {
-  const l = String(text || '').trim().split('\n')[0].replace(/^failed to authenticate[.:]?\s*/i, '').replace(/^api error:\s*401\s*/i, '').replace(/\s*[·•]\s*please run \/login.*$/i, '')
+  const l = String(text || '').trim().split('\n')[0].replace(/\{.*"message"\s*:\s*"([^"]+)".*/, '$1').replace(/^failed to authenticate[.:]?\s*/i, '').replace(/^api error:\s*401\s*/i, '').replace(/\s*[·•]\s*please run \/login.*$/i, '')
   return l.split(/(?<=[.!?])\s/)[0].replace(/[.\s]+$/, '').slice(0, 160) || 'no reason given'
+}
+// A failure that is likely gone in a moment: the service is overloaded or the network was away. Not a limit of the plan (beetools.js limitOf), nor a refusal
+const PASSING = /(?:error|status|code|http)\W{0,3}(?:code\W{0,3})?(?:408|425|429|500|502|503|504|529)\b(?! tokens)|\b(?:408|425|429|500|502|503|504|529)\W{1,3}(?:error|status|too many|request timeout|internal|bad gateway|service|gateway|server)|overloaded|internal server error|bad gateway|service unavailable|gateway time-?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network (error|connection)|connection (error|reset|refused|closed|timed out|lost)|stream (disconnected|closed|ended) /i
+const passing = text => PASSING.test(String(text || '')) && !authFailed(text)
+// The same tool call with the same answer, over and over. → how often in a row, for each answer that comes in. A look at something that moves on
+// (a build, a page) gives another answer, and counts from the start
+function repeats() {
+  const open = new Map()
+  let was = '', n = 0
+  return e => {
+    if (e.sub) return 0
+    if (e.role === 'tool') { let i = ''; try { i = JSON.stringify(e.input) } catch {} open.set(e.tid, e.name + i) }
+    if (e.role !== 'out' || !open.has(e.tid)) return 0
+    const now = open.get(e.tid) + '\0' + e.text
+    open.delete(e.tid); n = now === was ? n + 1 : 1; was = now
+    return n
+  }
 }
 const SIGN_IN = 'open Terminal, type claude and press Return, then type /login'      // how to sign in again
 
@@ -229,7 +274,7 @@ function descOf(input) {
 }
 const toolEntry = (name, input, tid) => {
   const own = /^mcp__hive__(\w+)$/.exec(name || ''), say = own && SAYS[own[1]]      // the app's own tools read as what they do
-  if (say) { const i = input || {}, desc = str(i.text || i.question || i.task || i.name || i.op); return { role: 'tool', name: say, input, desc, tid, text: desc ? `${say}: ${desc.slice(0, 200)}` : say } }
+  if (say) { const i = input || {}, desc = own[1] === 'wiki' ? [i.op, i.query || i.page || i.title || i.url || i.file, i.wiki && `in ${str(i.wiki)}`].filter(Boolean).map(str).join(' ') : str(i.text || i.question || i.task || i.name || i.op); return { role: 'tool', name: say, input, desc, tid, text: desc ? `${say}: ${desc.slice(0, 200)}` : say } }
   const desc = descOf(input)
   return { role: 'tool', name: name || 'tool', input, desc, tid, text: `${name || 'tool'}(${desc.split('\n')[0].slice(0, 200)})` }
 }
@@ -283,11 +328,19 @@ function contextOf(o) {
 }
 const kTok = n => (n >= 1000 ? (n / 1000).toFixed(n < 100000 ? 1 : 0) + 'k' : String(n))
 
-// onPartial: the reply as it is being written ({text}), {thinking: true} while the model thinks, null once the full message has arrived
+// onPartial: the reply as it is being written ({text}), {thinking: true} while the model thinks, null once the full message has arrived.
+// A stretch of thinking is an entry of its own, {role: 'think', ms, text}: not every model shows what it thought, and a blink of it is not worth a line.
+// What a sub-agent does carries the id of the call that started it (by); that call's result carries how long it took and what it used (ms, tok)
+const THOUGHT = 4000, BLINK = 1000
 function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = () => {}, onPartial = () => {}) {
-  let buf = '', delta = '', plain = [], live = '', spoke = false, apiErr = ''
-  const steps = new Set()
+  let buf = '', delta = '', plain = [], live = '', spoke = false, apiErr = '', held = ''
+  let thinkAt = 0, thinkEnd = 0, mind = ''
+  const steps = new Set(), crew = new Set(), away = new Set()          // crew: the calls that started a sub-agent; away: those whose sub-agent works on by itself
+  const thought = (text, ms) => { const t = str(text).trim(); if (t || ms >= BLINK) emit({ role: 'think', ...(ms >= BLINK ? { ms } : {}), ...(t ? { text: t.length > THOUGHT ? t.slice(0, THOUGHT) + '…' : t } : {}) }) }
+  const spent = (tid, text, u, ms, st) => ({ role: 'out', tid, text: str(text).slice(0, 4000), ...(num(ms) ? { ms: num(ms) } : {}), ...(num(u) ? { tok: num(u) } : {}), ...(st && st !== 'completed' ? { bad: st } : {}) })
   const say = text => { spoke = true; emit({ role: 'assistant', text }) }
+  // DeepSeek Harness cuts a long text short and gives the whole of it only as the final answer: a cut one waits for what comes next
+  const letGo = () => { const t = held; held = ''; if (t) say(t + '…') }
   // Antigravity: a conversation is a row of steps. A reply arrives as text_delta pieces of an agent_response step; a tool step is ACTIVE, then DONE or ERROR
   function agy(o) {
     if (o.event === 'step_update') {
@@ -317,11 +370,13 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
     if (o.type === 'stream_event') {
       const ev = o.event || {}
       if (o.parent_tool_use_id) return
-      if (ev.type === 'content_block_start') { const k = (ev.content_block || {}).type; if (k === 'text') live = ''; else if (k === 'thinking') onPartial({ thinking: true }) }
+      if (ev.type === 'content_block_start') { const k = (ev.content_block || {}).type; if (k === 'text') live = ''; else if (/^(redacted_)?thinking$/.test(k)) { thinkAt = Date.now(); thinkEnd = 0; mind = ''; onPartial({ thinking: true }) } }
+      else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'thinking_delta') mind += str(ev.delta.thinking)
+      else if (ev.type === 'content_block_stop' && thinkAt && !thinkEnd) thinkEnd = Date.now()
       else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { live += str(ev.delta.text); onPartial({ text: live }) }
       return
     }
-    const sub = o.parent_tool_use_id ? { sub: true } : {}          // from a sub-agent the bee started
+    const sub = o.parent_tool_use_id ? { sub: true, by: str(o.parent_tool_use_id) } : {}          // from a sub-agent the bee started
     const sid = o.session_id || o.thread_id || o.sessionId || (o.event === 'init' && o.conversation_id)
     if (sid && typeof sid === 'string') onSession(sid)
     const u = usageOf(o)
@@ -339,8 +394,10 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
       case 'tool_use': emit(toolEntry(o.tool_name || o.name, o.parameters || o.input, o.tool_id || o.id)); break
       case 'tool_result': emit(outEntry(o.output != null ? o.output : o.result || o.error || '', o.tool_id || o.tool_use_id || o.callId)); break
       // DeepSeek Harness: text, tool_call and tool_result as each step is committed, then final with the whole answer
-      case 'text': if (typeof o.text === 'string' && o.text.trim()) say(o.text); break
+      case 'text': letGo(); if (typeof o.text === 'string' && o.text.trim()) { if (o.truncated) held = o.text; else say(o.text) } break
+      case 'status': if (o.phase === 'step_start') letGo(); break
       case 'tool_call':
+        letGo()
         if (typeof o.tool === 'string') emit(toolEntry(o.tool, o.input, o.callId))
         else if (o.tool_call && typeof o.tool_call === 'object') {
           // Cursor: {readToolCall: {args, result}} and the like, or {function: {name, arguments}}; "started", then "completed" with the result
@@ -353,9 +410,11 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         }
         break
       case 'final': {
-        if (!spoke && str(o.text).trim()) say(str(o.text))
-        const k = o.reason && o.reason.kind
-        if (k && k !== 'completed') emit({ role: 'error', text: `The run ended early: ${str(o.reason.message || k)}` })
+        if ((held || !spoke) && str(o.text).trim()) { held = ''; say(str(o.text)) }
+        letGo()
+        const k = o.reason && o.reason.kind, f = (o.reason && o.reason.error) || {}
+        if (k === 'max-tokens') emit({ role: 'system', text: 'The answer reached the length its model allows, and may be cut short' })
+        else if (k && k !== 'completed') emit({ role: 'error', text: `The run ended early: ${str(f.message || o.reason.message || k)}${/^(MISSING_CREDENTIAL|AUTH)$/.test(f.code) ? `. To sign in, ${ENGINES.dsh.key}` : ''}` })
         spoke = false
         break
       }
@@ -368,12 +427,19 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         }
         for (const c of (o.message && Array.isArray(o.message.content) ? o.message.content : [])) {
           if (c.type === 'text' && c.text && c.text.trim()) emit({ role: 'assistant', text: c.text, ...sub, ...(o.uuid ? { uid: o.uuid } : {}) })
-          else if (c.type === 'tool_use') emit({ ...toolEntry(c.name, c.input, c.id), ...sub })
+          else if (c.type === 'tool_use') { if (/^(Agent|Task)$/.test(c.name)) crew.add(c.id); emit({ ...toolEntry(c.name, c.input, c.id), ...sub }) }
+          else if (/^(redacted_)?thinking$/.test(c.type) && !sub.sub) { thought(c.thinking || mind, thinkAt ? (thinkEnd || Date.now()) - thinkAt : 0); thinkAt = 0; mind = '' }
         }
         break
       case 'user':
         for (const c of (o.message && Array.isArray(o.message.content) ? o.message.content : []))
-          if (c.type === 'tool_result') emit({ ...outEntry(c.content, c.tool_use_id), ...sub })
+          if (c.type === 'tool_result') {
+            const r = o.tool_use_result && typeof o.tool_use_result === 'object' ? o.tool_use_result : {}, bad = c.is_error ? { bad: 'failed' } : {}
+            if (!crew.has(c.tool_use_id)) { emit({ ...outEntry(c.content, c.tool_use_id), ...bad, ...sub }); continue }
+            // the report as the sub-agent wrote it: the one its bee reads has notes of Claude Code's around it
+            if (r.isAsync || r.status === 'async_launched') { away.add(c.tool_use_id); emit({ role: 'out', tid: c.tool_use_id, text: '', away: true, ...sub }) }
+            else emit({ ...spent(c.tool_use_id, resultText(Array.isArray(r.content) ? r.content : c.content), r.totalTokens, r.totalDurationMs), ...bad, ...sub })
+          }
         break
       case 'rate_limit_event': {                           // "rejected": the plan's limit is used up; resetsAt says when it is over
         const r = o.rate_limit_info || {}
@@ -381,15 +447,17 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
         break
       }
       case 'system':
+        if (Array.isArray(o.hive_models)) emit({ role: 'models', list: o.hive_models })          // from acp.js
         if (o.subtype === 'status' && o.status === 'compacting') emit({ role: 'system', text: 'Compacting the conversation…' })
         else if (o.subtype === 'compact_boundary') {
           const m = o.compact_metadata || {}
           emit({ role: 'system', text: `${m.trigger === 'auto' ? 'Context was full; compacted' : 'Compacted'}${num(m.pre_tokens) && num(m.post_tokens) ? `: ${kTok(num(m.pre_tokens))} → ${kTok(num(m.post_tokens))} tokens` : ''}` })
-        }
+        } else if (o.subtype === 'task_notification' && away.delete(o.tool_use_id)) { const u = o.usage || {}; emit(spent(o.tool_use_id, o.summary, u.total_tokens, u.duration_ms, o.status)) }
         break
       case 'item.completed': {
         const it = o.item || {}, t = it.type || it.item_type
         if (t === 'agent_message' && it.text) emit({ role: 'assistant', text: it.text })
+        else if (t === 'reasoning') thought(it.text, 0)
         else if (t === 'command_execution') {
           emit(toolEntry('Bash', { command: str(it.command) }, it.id))
           emit(outEntry(it.aggregated_output || '', it.id))
@@ -418,7 +486,7 @@ function makeParser(emit, onSession = () => {}, onUsage = () => {}, onContext = 
       lines.forEach(line)
     },
     flush,           // called by the owner when output pauses, so plain text shows up promptly
-    end() { if (buf) line(buf); buf = ''; flush() },
+    end() { if (buf) line(buf); buf = ''; letGo(); flush() },
   }
 }
 
@@ -625,10 +693,17 @@ function changedSince(dir, sha, idx) { const top = git(dir, ['rev-parse', '--sho
 // Reads as deleted and is there: git was told to ignore it since. No copy is kept of such a file, so it is left alone
 const isFile = p => { try { return !fs.lstatSync(p).isDirectory() } catch { return false } }
 // A repo of its own inside the folder (160000) is left out: git keeps only which commit it is at, so its files cannot be put back
-function between(dir, from, to) {
-  const list = git(dir, ['diff', '--raw', '--no-renames', '-z', from, to, '--', '.']).split('\0'), out = []
+const between = (dir, from, to) => rawList(git(dir, ['diff', '--raw', '--no-renames', '-z', from, to, '--', '.']))
+function rawList(text) {
+  const list = text.split('\0'), out = []
   for (let i = 0; i + 1 < list.length; i += 2) { const [was, is, , , st] = list[i].split(' '); if (was !== ':160000' && is !== '160000') out.push({ st: st[0], file: list[i + 1] }) }
   return out
+}
+// What changed inside dir since a snapshot, without holding up the app. → [{file, st, add, del}], named as seen from dir; add and del are missing for a file that is no text
+async function turnChanges(dir, from, idx) {
+  const to = await snapshotAsync(dir, idx), ask = how => gitAsync(dir, ['diff', how, '--relative', '--no-renames', '-z', from, to, '--', '.'])
+  const [raw, nums] = await Promise.all([ask('--raw'), ask('--numstat')]), by = new Map(nums.split('\0').filter(Boolean).map(l => { const [add, del, ...f] = l.split('\t'); return [f.join('\t'), { add, del }] }))
+  return rawList(raw).filter(x => x.st !== 'D' || !isFile(path.join(dir, x.file))).map(x => { const n = by.get(x.file); return { ...x, ...(n && n.add !== '-' ? { add: +n.add, del: +n.del } : {}) } })
 }
 // Puts the files inside dir back to a snapshot; now: a snapshot of how they are. The user's index and branch stay as they are. → how many files changed
 function restoreTo(dir, sha, now, idx) {
@@ -704,9 +779,9 @@ function prUrl(origin, branch) {
 const repoLabel = url => { const r = parseRemote(url); return r ? r.repo : path.basename(String(url || '').replace(/\.git$/, '').replace(/\/+$/, '')) }
 
 module.exports = { BROWSER_SYS, HEADLESS_OFF, BEE_SYS, BEE_TOOLS_SYS, mcpPrefix, parseInit,
-  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, tight, kTok, snippet, BIG, makeParser, descOf,
+  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, passing, repeats, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, tight, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
-  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, gitAsync, changedSince, restoreTo, syncWorktree, worktreeDiff, wtPath,
+  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, gitAsync, changedSince, turnChanges, restoreTo, syncWorktree, worktreeDiff, wtPath,
   validGitUrl, validBranch, gitSteps, sameUrl, parseRemote, prUrl, repoLabel,
   slug, folderFor, ymd, hm, pad,
 }

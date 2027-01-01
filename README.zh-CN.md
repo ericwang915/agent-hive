@@ -45,6 +45,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 | Antigravity | `agy` |
 | Grok CLI | `grok` |
 | DeepSeek Harness | `dsh` |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | `hermes` |
+| [OpenClaw](https://docs.openclaw.ai) | `openclaw`，它的 Gateway 要在运行 |
 | 其他能接收提示词的工具 | 你自己写的命令行，里面带 `{prompt}` |
 
 `git` 用于 diff、分支和回退；GitHub CLI（`gh`）可选，用于 PR 和 issue。
@@ -53,13 +55,16 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 
 ### 每只蜜蜂一个页面
 
-中间是聊天，旁边是它的角色、任务、文件、改动、浏览器、记忆和技能。
+中间是聊天，旁边是它的角色、任务、文件、改动、浏览器、记忆、技能和 Wiki。
 
 - **一只蜜蜂，多个聊天。** 共用角色、记忆和技能。⌘T 新开一个，也可以两个并排看。
 - **它干活时你可以接着写。** 消息先排队，可以改、可以换顺序，也可以马上发出。
+- **一个菜单选模型。** 列出你有的每个 CLI 和它的模型，以及想多深。也可以让另一个 CLI 接手聊天，它会知道之前说了什么。
 - **回到过去。** 退回到之前某条消息，文件一起还原；或者从那里分叉出第二个聊天。
+- **看得见它在做什么。** 每条命令、每个文件、每次搜索都是一个小格子；一轮做完收成一行，点开还能看。思考会写明用了多久。Claude Code 的子 agent 有自己的脸和名字，以及正在做什么、用时和 token。
+- **看得见改了什么。** 每条回答下面列出这一轮动过的文件，点一下就打开文件或 diff。
 - **卡住了会问你**，并给出选项。订阅额度用完时，到点后它自己接着做。
-- **终端、文件编辑器和预览**都在它的文件夹里，随手可用。
+- **终端、文件编辑器和预览**都在它的文件夹里，随手可用。+ 菜单还能在那里打开 [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams)。
 
 ### 会自查的小队
 
@@ -79,7 +84,7 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
   <img src="docs/shots/group.webp" alt="Hazel 页面旁边的群聊：Queen 让 Buzz 评审、让 Puff 调查，两只都回复后由 Queen 汇总">
 </picture>
 
-- **告诉她你要什么。** 她挑蜜蜂、分派、等结果、汇总，只叫醒需要的那几只。
+- **告诉她你要什么。** 她单独排在蜜蜂上面，带着所有蜜蜂。她挑蜜蜂、分派、等结果、汇总，只叫醒需要的那几只。
 - **也可以自己带。** 在群里 `@` 谁，谁就开始；不写名字时，由小模型判断该给谁。
 - **蜜蜂之间可以互相提问、转交工作**，权限不会高于交出工作的那只。
 
@@ -106,13 +111,14 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 - **指给它看。** 在页面上点一下某个东西，就放进你的消息里；也能按手机尺寸查看页面。
 - 登录状态和你自己的浏览器分开。Claude Code 也可以用你的 Chrome，需要你手动打开。
 
-思路和部分代码来自 [fishbowl](https://github.com/ericwang915/fishbowl)。Claude Code 以外的引擎把它当作 shell 命令使用，需要“Allow all”权限。
+思路和部分代码来自 [fishbowl](https://github.com/ericwang915/fishbowl)。Claude Code 以外的引擎把它当作 shell 命令使用，除了 Hermes 都需要“Allow all”权限。OpenClaw 没有浏览器。
 
 ### 你不在，它照常干活
 
 - **自动任务。** 按时间、每隔几分钟、有新提交、GitHub 事件（PR、评论、检查失败），或另一只蜜蜂做完时触发。电脑睡眠错过的，当天补跑。
 - **没事就不打扰。** 没有值得汇报的内容时保持安静；还可以先跑一条 shell 命令，决定要不要启动。
 - **每日预算**用完后，自动任务就停。合上盖子它们暂停，打开后接着做。
+- **订阅还剩多少**显示在最下面一行：Claude Code、Codex 和 Antigravity（Gemini 在它里面）的 5 小时和每周额度，以及什么时候恢复。有多个 Claude 账号时，在那里添加并选择用哪个；聊天、设置和技能都不变。
 - **Activity** 一页列出需要你处理的事，当场就能回答。
 
 ### 记得住，也更省
@@ -122,12 +128,28 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 - **角色、记忆、技能都是文件**，可以直接看、直接改，分别属于一只蜜蜂、一个项目或整个蜂巢。
 - **更省 token。** 会话在变贵之前先压缩，用不到的 MCP 服务器不加载。在一次实测的三轮任务里，同样配置下每轮携带的上下文比直接用 `claude -p` 少约 30%（2.9 万对 4.4 万 token）。
 
+### 蜜蜂能查的 Wiki
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/wiki-dark.webp">
+  <img src="docs/shots/wiki.webp" alt="Wiki 页面：茶店的 wiki，左边是页面列表，右边是页面之间如何相连的图谱">
+</picture>
+
+- **放进链接、文字或文件**（PDF、Word、Markdown、网页）。内置的 **Librarian（图书管理员）**把它整理成互相链接的短页面，每一页都写明依据哪些资料。
+- **谁能用由你定：** 所有蜜蜂、其中几只，或某个项目的蜜蜂。一只蜜蜂只知道自己的 Wiki，也只能搜这些。
+- **看得见结构。** 图谱显示哪些页面相连、哪些是核心、哪些没有连上、还缺哪些页。点页面就打开，点缺口就补写。
+- **蜜蜂据此回答。** 你发的话会先在 Wiki 里查一遍：按关键词查，打开语义检索后也按意思查，所以中文问题能找到英文页面。回答里带着所用页面的链接；好的回答点一下就能存回 Wiki。
+- **保持有序。** 可以给每个 Wiki 写自己的规则，也可以让 Librarian 检查矛盾、过时的说法和缺失的链接。能改页面的只有你和 Librarian。
+- **两份资料说法不一**时，两种都留在页面上，并问你哪个对。你写在页面上的话，以后再整理也会保留。
+- **都是普通 Markdown 文件**，在 `~/AgentHive/wiki/`。思路来自 Andrej Karpathy 的 [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)。每加一份资料或做一次检查，会用默认 CLI 跑一小轮。
+- **语义检索用的是你 Mac 上的模型**：[Bekko](https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m)（MIT 许可），打开时从 Hugging Face 下载一次，165 MB，使用时约占 1 GB 内存。由 [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 和 [tokenizers.js](https://github.com/huggingface/tokenizers.js) 运行。
+
 ## 安全与隐私
 
-- 蜜蜂会在你的 Mac 上执行真实命令，权限由你选：只做计划、每步都问（这两种限 Claude Code）、自由改文件，或全部允许。“Allow all”只用在你信任的文件夹里。
-- Agent Hive 没有服务器，没有遥测。它自己只会向 GitHub 查询新版本；各个 CLI 照常和自己的服务商通信，和在终端里一样。
+- 蜜蜂会在你的 Mac 上执行真实命令，权限由你选：只做计划、每步都问（这两种限 Claude Code）、自由改文件，或全部允许。Hermes 只对它认为危险的命令提问；OpenClaw 按它自己设定的规则执行，Agent Hive 管不住它。“Allow all”只用在你信任的文件夹里。
+- Agent Hive 没有服务器，没有遥测。它自己只会向 GitHub 查询新版本，并打开你或蜜蜂加进 Wiki 的链接。语义检索只在你打开时下载一次，之后不联网；查到的段落会随消息发给蜜蜂，也就会到它所用 CLI 的服务商。各个 CLI 照常和自己的服务商通信，和在终端里一样。
 - 只监听 `127.0.0.1` 上的随机端口，令牌每次启动都换。
-- 状态保存在 `~/Library/Application Support/Agent Hive/`；记忆、技能和蜜蜂的文件夹在 `~/AgentHive/`。
+- 状态保存在 `~/Library/Application Support/Agent Hive/`；记忆、技能、Wiki 和蜜蜂的文件夹在 `~/AgentHive/`。“谁能用某个 Wiki”是为了分清楚，不是保密：能执行命令的蜜蜂读得到你能读的任何文件，所以别把密码放进去。
 
 ## 和其他工具的区别
 

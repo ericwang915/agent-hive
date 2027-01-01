@@ -125,7 +125,6 @@ async function submitNew() {
 const NEW_ACT = {
   'bee-add': el => showCtx(under(el), [
     { label: 'New bee', icon: ICON.smile, run: () => openNew() },
-    { label: 'New group chat', icon: ICON.users, run: () => openGroup() },
     { label: 'New folder', icon: ICON.newFolder, run: () => dirDialog('new') },
     '-',
     { label: 'Browse templates', icon: ICON.layers, run: () => openNew({ templates: true }) },

@@ -10,7 +10,7 @@ const MODEL_FAMILY = [['Claude', /claude|opus|sonnet|haiku/], ['GPT', /gpt|codex
 const familyOf = m => (MODEL_FAMILY.find(([, re]) => re.test(String(m).toLowerCase())) || ['Other'])[0]
 const modelName = (e, m) => (e.names && e.names[(e.alias && e.alias[m]) || m]) || String(m).replace(/^claude-([a-z])([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (_, a, b, x, y) => `${a.toUpperCase()}${b} ${x}${y ? '.' + y : ''}`)
 // How hard a model thinks, from least to most
-const LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+const LEVELS = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const levelName = l => (l === 'xhigh' ? 'XHigh' : l ? l[0].toUpperCase() + l.slice(1) : '')
 const byLevel = list => [...list].sort((a, b) => LEVELS.indexOf(a) - LEVELS.indexOf(b))
 // What the model menu shows for a CLI. → [{id, name, levels, usual (its level when none was chosen), old, ultra, fam, vars}]
@@ -87,6 +87,9 @@ const FACES = {
   maid: [['Classic maid', 4], ['Victorian maid', 7], ['French maid', 1], ['Kimono maid', 3], ['Qipao maid', 0], ['Cat maid', 0], ['Bunny maid', 4], ['Gothic maid', 3], ['Café maid', 5], ['Steampunk maid', 6], ['Sailor maid', 1], ['Robot maid', 1], ['Fox shrine maid', 0], ['Knight maid', 7], ['Elf maid', 2], ['Baker maid', 6], ['Witch maid', 3], ['Dragon maid', 2], ['Angel maid', 5], ['Snow maid', 1], ['Flower maid', 4], ['Highland maid', 0], ['Flamenco maid', 0], ['Hanbok maid', 4], ['Sari maid', 5], ['Panda maid', 7]],
   butler: [['Classic butler', 7], ['Old steward', 7], ['Prince butler', 5], ['Samurai butler', 3], ['Changshan butler', 1], ['Fox butler', 0], ['Wolf butler', 1], ['Barista', 6], ['Bellhop', 0], ['Magician', 3], ['Steampunk butler', 6], ['Robot butler', 1], ['Vampire butler', 4], ['Chef', 5], ['Royal guard', 0], ['Gardener', 2], ['Detective', 6], ['Pirate', 0], ['Ship captain', 1], ['Wizard', 3], ['Highlander', 2], ['Cowboy', 6], ['Dragon butler', 2], ['Bear butler', 6], ['Sherwani butler', 5], ['Hanbok butler', 7]],
 }
+// The ones who work for the whole hive have a place of their own in every set, so that none of them looks like another.
+// A new bee is not given one of these places as long as others are left, in whatever set: a place stays when the set is changed
+const STAFF = { dreamer: { bee: 19, maid: 16, butler: 19 }, gardener: { bee: 5, maid: 20, butler: 15 }, keeper: { bee: 12, maid: 1, butler: 16 } }
 const SKINS = {
   bee: { name: 'Bees', about: 'Honey bee, bumblebee, orchid bee, hornet: every bee is another kind' },
   maid: { name: 'Maids', about: 'From the Victorian housekeeper to the fox shrine maid' },
@@ -115,12 +118,14 @@ const FACE = /^(?:([a-z][a-z0-9-]{0,23})\/)?(\d{1,3})$/
 function faceAt(who) {
   const m = FACE.exec(who.face || ''), own = m && m[1] && SKINS[m[1]], id = own ? m[1] : SKIN, set = FACES[id]
   if (!set) return [id, skinIdx(who.color)]
+  const job = STAFF[who.staff || (who.keeper && 'keeper')]
+  if (job && !m) return [id, job[id]]
   return [id, m && (own || !m[1]) ? +m[2] % set.length : Math.max(0, set.findIndex(f => f[1] === skinIdx(who.color)))]
 }
 // For a new bee: a kind nobody is yet, one that goes with its colour if there is one
 function freeFace(agents, color, id = SKIN) {
   const set = FACES[id] || FACES.bee, used = new Set(agents.map(a => FACE.exec(a.face || '')).filter(m => m && (!m[1] || m[1] === id)).map(m => +m[2] % set.length))
-  const left = set.map((f, i) => i).filter(i => !used.has(i)), fit = left.find(i => set[i][1] === skinIdx(color))
+  const free = set.map((f, i) => i).filter(i => !used.has(i)), kept = Object.values(STAFF).flatMap(j => Object.values(j)), own = free.filter(i => !kept.includes(i)), left = own.length ? own : free, fit = left.find(i => set[i][1] === skinIdx(color))
   return String(fit !== undefined ? fit : left.length ? left[0] : agents.length)
 }
 // The picture sits on a canvas a quarter larger than the bee's box, so an antenna is not cut off
@@ -218,6 +223,7 @@ const ICON = {
   hive: ic('<path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><path d="M8 5.4l2.3 1.3v2.6L8 10.6 5.7 9.3V6.7z"/>'),
   chart: lu('<path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3"/>'),
   sprout: ic('<path d="M8 14V7.5M8 9C8 6 6 4.2 2.8 4.2 2.8 7.2 4.8 9 8 9zM8 7.5c0-2.6 1.8-4.3 5.2-4.3 0 2.8-1.9 4.3-5.2 4.3z"/>'),
+  think: lu('<path d="M17 15.5H8.6a5.6 5.6 0 1 1 5.37-7.2H17a3.6 3.6 0 1 1 0 7.2z"/><circle cx="7.4" cy="19.2" r="1.3"/><circle cx="3.9" cy="21.9" r=".5"/>'),
   brain: lu('<path d="M12 18V5M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5M17.997 5.125a4 4 0 0 1 2.526 5.77M18 18a4 4 0 0 0 2-7.464M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517M6 18a4 4 0 0 1-2-7.464M6.003 5.125a4 4 0 0 0-2.526 5.77"/>'),
   refresh: lu('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>'),
   globe: lu('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>'),
@@ -230,6 +236,7 @@ const ICON = {
   merge: lu('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>'),
   pr: lu('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/>'),
   copy: lu('<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+  at: lu('<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>'),
   undo: lu('<path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
   house: lu('<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   bell: lu('<path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>'),
@@ -254,6 +261,7 @@ const ICON = {
   sidebar: lu('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>'),
   left: lu('<path d="M12 19l-7-7 7-7M19 12H5"/>'),
   right: lu('<path d="M5 12h14M12 5l7 7-7 7"/>'),
+  next: lu('<path d="m9 6 6 6-6 6"/>'),
   down: lu('<path d="M12 5v14M19 12l-7 7-7-7"/>'),
   users: lu('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>'),
   sliders: lu('<path d="M4 6h16M7 12h10M10 18h4"/>'),
@@ -282,14 +290,27 @@ const ENGINE_MARK = {
   'cursor-agent': ['0 0 24 24', '<path fill="currentColor" d="M12 1.500l9.200 5.250v10.500L12 22.500l-9.200-5.250V6.750zM4.600 7.300L12 11.600v8.900l7.400-13.200z" fill-rule="evenodd"/>'],
   grok: ['0 0 35 33', '<path fill="currentColor" d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436"/><path fill="currentColor" d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341"/>'],
   antigravity: ['0 0 24 24', '<path fill="none" stroke="url(#ag-g)" stroke-width="4.200" stroke-linecap="round" d="M3.400 20.500C7.600 18.800 7.700 4 12 4s4.400 14.800 8.600 16.500"/><defs><linearGradient id="ag-g" x1="0" x2="1" y1="0" y2="0"><stop stop-color="#3F7DF0"/><stop offset=".45" stop-color="#F2A33A"/><stop offset=".65" stop-color="#E8553F"/><stop offset="1" stop-color="#3F7DF0"/></linearGradient></defs>'],
+  // as in their own repositories (MIT licence), without the movement
+  hermes: ['6 4 52 54', '<g fill="none" stroke-width="3" stroke-linecap="round"><path stroke="#E0A526" d="M32 48C22 44 20 38 26 34c-6 2-8 8-2 12-6-6-2-16 6-18-6 4-8 10-2 14"/><path stroke="#C98A14" d="M32 48c10-4 12-10 6-14 6 2 8 8 2 12 6-6 2-16-6-18 6 4 8 10 2 14"/></g><rect x="30" y="10" width="4" height="46" rx="2" fill="#D4961C"/><path fill="#E0A526" d="M30 18c-6-4-16-4-20 0 4-2 12-2 18 2zM34 18c6-4 16-4 20 0-4-2-12-2-18 2zM30 23c-4-3-12-3-16 0 4-2 10-2 14 2zM34 23c4-3 12-3 16 0-4-2-10-2-14 2z"/><circle cx="32" cy="10" r="4.500" fill="#E0A526"/>'],
+  openclaw: ['0 0 120 120', '<g fill="#E23B3B"><path d="M60 10C30 10 15 35 15 55c0 20 15 40 30 45v10h10v-10s5 2 10 0v10h10v-10c15-5 30-25 30-45 0-20-15-45-45-45z"/><path d="M20 45C5 40 0 50 5 60s15 5 20-5c3-7 0-10-5-10zM100 45c15-5 20 5 15 15s-15 5-20-5c-3-7 0-10 5-10z"/></g><path fill="none" stroke="#E23B3B" stroke-width="5" stroke-linecap="round" d="M45 15Q35 5 30 8M75 15Q85 5 90 8"/><g fill="#0B1220"><circle cx="45" cy="38" r="7"/><circle cx="75" cy="38" r="7"/></g><g fill="#2DD4BF"><circle cx="46" cy="37" r="3"/><circle cx="76" cy="37" r="3"/></g>'],
 }
 function engineIcon(e, size = 16) {
   const m = ENGINE_MARK[e.id]
   return m ? `<svg class="em" width="${size}" height="${size}" viewBox="${m[0]}" aria-hidden="true">${m[1]}</svg>` : `<span class="em let" style="width:${size}px;height:${size}px">${esc(String(e.label || e.id || '?')[0])}</span>`
 }
 
+// What a bee on this CLI can be allowed, and what that means there. Only Claude Code asks about everything; Hermes asks about what it finds dangerous; OpenClaw goes by its own rules
+const permsOf = e => (e.id === 'claude' ? ['plan', 'ask', 'safe', 'full'] : e.away ? ['full'] : e.asks ? ['ask', 'safe', 'full'] : ['safe', 'full'])
+const permAs = (e, p) => { const can = permsOf(e); return can.includes(p) ? p : can.includes('safe') ? 'safe' : can[0] }
+function permHint(e, p) {
+  if (e.away) return `${e.label} goes by the rules set in ${e.label} itself. This app cannot hold it back`
+  if (e.asks && p === 'ask') return `Waits for your OK when ${e.label} finds a command dangerous. The rest it does without asking`
+  if (e.asks && p === 'safe') return `Commands ${e.label} finds dangerous are turned down. The rest it does without asking`
+  return { plan: 'Reads and proposes a plan, changes nothing', ask: 'Waits for your OK on every action', safe: 'Edits files without asking; the rest follows the CLI\'s own rules', full: 'Never asks. Only use it in folders you trust' }[p] || ''
+}
+
 // ───────── Copy ─────────
-const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'], DAYS3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'], DAYS_ON = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'], DAYS3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const fmtDur = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + 's' : s < 3600 ? `${Math.floor(s / 60)}m ${pad2(s % 60)}s` : `${Math.floor(s / 3600)}h ${pad2(Math.floor(s % 3600 / 60))}m` }
 const fmtMin = ms => (ms < 60000 ? Math.round(ms / 1000) + ' s' : ms < 3600000 ? Math.round(ms / 60000) + ' min' : (ms / 3600000).toFixed(1) + ' h')
 const fmtTok = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n || 0)) + ' tok'
@@ -319,7 +340,7 @@ function schedText(s) {
     case 'adhoc': return `Once · ${String(s.at || '').slice(5).replace('T', ' ')}`
     case 'daily': return `Daily ${s.time}`
     case 'weekdays': return `Weekdays ${s.time}`
-    case 'weekly': return isWeekdays(s) ? `Weekdays ${s.time}` : isWeekends(s) ? `Weekends ${s.time}` : `Weekly ${[...(s.days || [])].sort((a, b) => (a || 7) - (b || 7)).map(d => DAYS[d]).join(' ')} ${s.time}`
+    case 'weekly': return isWeekdays(s) ? `Weekdays ${s.time}` : isWeekends(s) ? `Weekends ${s.time}` : (s.days || []).length === 1 ? `${DAYS_ON[s.days[0]]} ${s.time}` : `Weekly ${[...(s.days || [])].sort((a, b) => (a || 7) - (b || 7)).map(d => DAYS[d]).join(' ')} ${s.time}`
     case 'monthly': return `Monthly day ${s.dom} ${s.time}`
     case 'interval': return s.every % 60 === 0 ? `Every ${s.every / 60} h` : `Every ${s.every} min`
     default: return 'Manual'
@@ -399,7 +420,7 @@ function splitReport(text) {
 function renderMd(md, base, home) {
   if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') return `<p>${esc(md)}</p>`
   const tpl = document.createElement('template')
-  tpl.innerHTML = DOMPurify.sanitize(marked.parse(String(md || ''), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'], FORBID_ATTR: ['style'] })
+  tpl.innerHTML = DOMPurify.sanitize(marked.parse(String(md || ''), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'], FORBID_ATTR: ['style', 'id'], ALLOW_DATA_ATTR: false })          // a click on [data-act] does something in this app, and only the app itself may put one there
   for (const t of tpl.content.querySelectorAll('table')) { const w = document.createElement('div'); w.className = 'tbl'; t.replaceWith(w); w.appendChild(t) }
   for (const a of tpl.content.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noreferrer' }
   for (const img of tpl.content.querySelectorAll('img')) {
@@ -471,7 +492,7 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
 // A bee's Home Chat is the bee itself. Every further chat is a record of its own that falls back to the bee for everything it does not
 // say (engine, model, folder, role), so only what belongs to one conversation is kept apart: its session, its queue, how it is doing
 const CHAT_OWN = ['sessionId', 'sessionCwd', 'context', 'given', 'costMark', 'queue', 'qhold', 'ctx', 'tail', 'approvals', 'asks', 'hand', 'runStart', 'lastRunAt', 'lastEndAt', 'lastCost', 'interrupted',
-  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn']
+  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn', 'knows']
 function asChat(bee, rec) {
   const base = Object.create(bee)
   for (const k of CHAT_OWN) base[k] = undefined
@@ -480,8 +501,8 @@ function asChat(bee, rec) {
 }
 // The pages: the bees and chats as the main process sent them, each chat put back on top of its bee
 function takeBees(S, d) {
-  S.agents = d.agents
-  const by = new Map(d.agents.map(a => [a.id, a]))
+  S.agents = d.agents; S.keeper = d.keeper || null          // the Librarian has chats like a bee but is none of the user's own
+  const by = new Map([...d.agents, ...(S.keeper ? [S.keeper] : [])].map(a => [a.id, a]))
   S.chats = (d.chats || []).filter(c => by.has(c.bee)).map(c => asChat(by.get(c.bee), c))
 }
 // What a chat is called until the user names it: the start of its first message
@@ -526,4 +547,4 @@ function popup(html, onOpen) {
 }
 
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

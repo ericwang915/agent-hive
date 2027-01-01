@@ -9,7 +9,7 @@ const { git, tryGit, repoInfo, headOf, lastDue } = core
 module.exports = h => {
   const S = () => h.state, uid = (n = 5) => crypto.randomBytes(n).toString('hex')
   const cut = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n)
-  const beeNamed = name => { const n = cut(name, 60).replace(/^@/, '').toLowerCase(), b = S().agents.find(a => a.name.toLowerCase() === n); if (!b) throw new Error(`There is no bee called "${cut(name, 40)}". The bees here: ${S().agents.map(a => a.name).join(', ')}`); return b }
+  const beeNamed = name => { const n = cut(name, 60).replace(/^@/, '').toLowerCase(), b = S().agents.find(a => a.name.toLowerCase() === n) || (S().keeper && S().keeper.name.toLowerCase() === n ? S().keeper : null); if (!b) throw new Error(`There is no bee called "${cut(name, 40)}". The bees here: ${S().agents.map(a => a.name).join(', ')}`); return b }
   const lastLine = t => cut(String(t || '').replace(/[*`#]/g, ''), 200)
 
   // ───────── Memory, written while the bee works ─────────
@@ -140,8 +140,8 @@ module.exports = h => {
     return { text: mine.map(show).join('\n') || 'You have no automations.' }
   }
   const note = (x, r) => { x.runs = [r, ...(x.runs || [])].slice(0, RUNS); autosPush(); return r }
-  // A run is still going on: at work, waiting its turn, asleep with the Mac, or waiting for a usage limit to end (not one that waits for the user after that)
-  const going = id => { const c = h.anyId(id); return !!c && (h.busy(id) || !!(c.queue || []).length || c.status === 'sleeping' || !!(c.limit && c.limit.until && (c.limit.auto || c.limit.until > Date.now()))) }
+  // A run is still going on: at work, waiting its turn or to be tried again, asleep with the Mac, or waiting for a usage limit to end (not one that waits for the user after that)
+  const going = id => { const c = h.anyId(id); return !!c && (h.busy(id) || h.waits(id) || !!(c.queue || []).length || c.status === 'sleeping' || !!(c.limit && c.limit.until && (c.limit.auto || c.limit.until > Date.now()))) }
   const checking = new Set()                              // automations whose check is running
   const autoGoing = x => checking.has(x.id) || (x.runs || []).some(r => r.st === 'running' && going(r.chat))
   // One run. o: by ('you' when started by hand), title and lines (what happened, for an event), depth
@@ -251,6 +251,7 @@ module.exports = h => {
     return { text: `${c.name} has it and works on it in a chat of its own. ${args.report ? 'Its result comes to you as a message; do not wait for it.' : 'You will not hear back.'}` }
   }
   function chatsTool(a, args) {
+    if (a.from && h.beeFor(a).keeper) throw new Error('Another bee asked you this, so what the user said in your other chats is not looked up')
     const b = h.beeFor(a), list = [b, ...h.chatsOf(b)].filter(c => c !== a && c.kind !== 'look')
     if (!args.id) return { text: list.sort((x, y) => chatAt(y) - chatAt(x)).slice(0, 30).map(c => `${c.id} "${c.bee ? c.title || 'Chat' : 'Home Chat'}"${chatAt(c) ? ', last active ' + new Date(chatAt(c)).toISOString().slice(0, 16).replace('T', ' ') : ''}`).join('\n') || 'No other chats.' }
     const c = list.find(x => x.id === String(args.id))
@@ -268,6 +269,7 @@ module.exports = h => {
       case 'automation': return plan && args.op !== 'list' ? no('the user has to allow changes first') : autoTool(a, args)
       case 'chats': return chatsTool(a, args)
       case 'ask_bee': return askBee(a, args, onClose)
+      case 'wiki': return h.wikiTool(a, args, onClose)
       case 'hand_off': return plan ? no('the user has to allow changes first') : handOff(a, args)
       case 'ask_user': {
         const got = ask(a, args, true), id = a.asks[a.asks.length - 1].id
@@ -283,6 +285,7 @@ module.exports = h => {
     for (const x of list) try {
       if (x.tool === 'ask_user') ask(a, x.args, false)
       else if (x.tool === 'task') taskTool(a, x.args)
+      else if (x.tool === 'wiki') h.wikiAct(a, x.args)
       else if (['remember', 'forget', 'automation', 'hand_off'].includes(x.tool) && !(a.permission === 'plan' && x.tool !== 'remember' && x.tool !== 'forget')) ({ remember, forget, automation: autoTool, hand_off: handOff })[x.tool](a, x.args)
     } catch (e) { h.log(a, { role: 'system', text: `Agent Hive: ${e.message}` }) }
   }
@@ -358,9 +361,9 @@ module.exports = h => {
 
   // ───────── Going back ─────────
   // The files as they are when a message is sent, kept as a git object. Runs beside the start of the round: the model takes longer to answer than git to look
-  function snap(a, t, cwd) {
-    if (!repoInfo(cwd)) return
-    core.snapshotAsync(cwd, h.idxFile(a, '-r')).then(sha => { if (sha && S() && h.alive(a)) h.note(a, { role: 'snap', of: t, sha, dir: cwd }) }, () => {})
+  function snap(a, t, cwd) {          // → its sha, '' when there is none. t: the message it belongs to, 0 for none
+    if (!repoInfo(cwd)) return null
+    return core.snapshotAsync(cwd, h.idxFile(a, '-r')).then(sha => { if (t && sha && S() && h.alive(a)) h.note(a, { role: 'snap', of: t, sha, dir: cwd }); return sha }, () => '')
   }
   // Only for the folder it was made in: a chat can go on in another one, when its workspace or its own branch is gone
   const snapOf = (list, t, dir) => list.find(e => e.role === 'snap' && e.of === t && e.dir === dir)
