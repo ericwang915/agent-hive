@@ -380,11 +380,12 @@ module.exports = h => {
     else if (!p || !p.fresh) c.carry = bt.digest(list.slice(0, i)) || undefined
   }
   // What a chat has of its own, for one that is made from it
-  const ownOf = a => Object.fromEntries((a.bee ? ['permission', 'model', 'depth', 'space', 'workspace'] : []).filter(k => Object.hasOwn(a, k) && a[k] !== undefined).map(k => [k, a[k]]))
+  const ownOf = a => Object.fromEntries((a.bee ? ['permission', 'engine', 'model', 'effort', 'ultra', 'depth', 'space', 'workspace'] : []).filter(k => Object.hasOwn(a, k) && a[k] !== undefined).map(k => [k, a[k]]))
   // The first n entries are in the other chat too: marked, so that rounds and cost are not counted twice
   const copyOf = (list, n) => list.map((e, k) => JSON.stringify(k < n ? { ...e, copy: true } : e) + '\n').join('')
   function rewind(a, t, o = {}) {
     if (h.busy(a.id)) throw new Error('Stop this round first')
+    h.untidy(a)
     const list = h.readLog(a.id), i = at(list, t), dir = h.dirOf(a), s = snapOf(list, t, dir)
     let keep
     if (o.files) {
@@ -402,7 +403,8 @@ module.exports = h => {
         sessionId: a.sessionId, sessionCwd: a.sessionCwd, context: a.context, given: a.given, costMark: a.costMark, fork: a.fork, carry: a.carry })
       fs.writeFileSync(h.logFile(c.id), copyOf(list, i))
     }
-    fs.writeFileSync(h.logFile(a.id), list.slice(0, i).map(e => JSON.stringify(e) + '\n').join(''))
+    // As a new file in its place: who read the log up to here before (the outputs, main.js) sees that it is another one
+    fs.writeFileSync(h.logFile(a.id) + '.new', list.slice(0, i).map(e => JSON.stringify(e) + '\n').join('')); fs.renameSync(h.logFile(a.id) + '.new', h.logFile(a.id))
     pickUp(a, a, list, i)
     a.status = 'idle'; a.asks = []; delete a.limit
     const last = list.slice(0, i).filter(e => ['user', 'assistant'].includes(e.role)).pop()
@@ -413,6 +415,7 @@ module.exports = h => {
   }
   function fork(a, t) {
     if (h.busy(a.id) && !t) throw new Error('Wait for this round to finish, or fork from an earlier message')
+    h.untidy(a)
     const list = h.readLog(a.id), i = t ? at(list, t) : list.length
     const c = h.newChat(h.beeFor(a), { title: `${a.bee ? a.title || 'Chat' : 'Home Chat'} (fork)`.slice(0, 80), ctx: { why: 'chat' }, ...ownOf(a), tail: a.tail })
     fs.writeFileSync(h.logFile(c.id), copyOf(list.slice(0, i), i))
@@ -519,7 +522,7 @@ module.exports = h => {
     h.actions.run(a, bt.fixPrompt(pr, bad))
   }
   async function commitText(a) {
-    const c = h.changes(a)
+    const c = await h.changes(a)
     if (!c.repo || !c.files.length) throw new Error('There is nothing to commit')
     const out = await h.once(bt.commitPrompt(c.files.map(f => `${f.file} +${f.add} -${f.del}`).join('\n'), c.diff, tryGit(c.dir, ['log', '-8', '--format=%s']) || ''), { ...h.chore(), bare: true, timeout: 120000 })
     return { text: String(out).trim().replace(/^```\w*\n?|\n?```$/g, '').trim().slice(0, 4000) }

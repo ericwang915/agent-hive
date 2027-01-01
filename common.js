@@ -8,7 +8,39 @@ const pad2 = n => String(n).padStart(2, '0')
 // Models: the name the CLI gives one, and the maker it is grouped under in a long list
 const MODEL_FAMILY = [['Claude', /claude|opus|sonnet|haiku/], ['GPT', /gpt|codex|^o\d/], ['Gemini', /gemini/], ['Grok', /grok/], ['Cursor', /^auto$|composer/], ['DeepSeek', /deepseek/], ['Kimi', /kimi|moonshot/]]
 const familyOf = m => (MODEL_FAMILY.find(([, re]) => re.test(String(m).toLowerCase())) || ['Other'])[0]
-const modelName = (e, m) => (e.names && e.names[m]) || m
+const modelName = (e, m) => (e.names && e.names[(e.alias && e.alias[m]) || m]) || String(m).replace(/^claude-([a-z])([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (_, a, b, x, y) => `${a.toUpperCase()}${b} ${x}${y ? '.' + y : ''}`)
+// How hard a model thinks, from least to most
+const LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+const levelName = l => (l === 'xhigh' ? 'XHigh' : l ? l[0].toUpperCase() + l.slice(1) : '')
+const byLevel = list => [...list].sort((a, b) => LEVELS.indexOf(a) - LEVELS.indexOf(b))
+// What the model menu shows for a CLI. → [{id, name, levels, usual (its level when none was chosen), old, ultra, fam, vars}]
+// "Gemini 4 Neon (High)" and its siblings are one model that is called by another name at each level: one row, and vars says which name
+function modelRows(e) {
+  const rows = [], fam = new Map()
+  for (const id of e.models || []) {
+    const name = modelName(e, id), mm = name.match(/^(.*\S)\s*\(([^()]+)\)$/), l = mm && mm[2].toLowerCase()
+    if (l && LEVELS.includes(l)) {
+      let r = fam.get(mm[1])
+      if (!r) { r = { id, name: mm[1], levels: [], usual: '', old: false, ultra: false, fam: familyOf(id), vars: {} }; fam.set(mm[1], r); rows.push(r) }
+      r.vars[l] = id; r.levels = byLevel([...new Set([...r.levels, l])])
+    } else rows.push({ id, name, levels: byLevel((e.levels ? e.levels[id] : e.efforts) || []), usual: (e.usual || {})[id] || '', old: (e.old || []).includes(id), ultra: !!e.ultra && e.ultra[id] !== false && !!(e.levels[id] || []).length, fam: familyOf(id) })
+  }
+  return rows
+}
+// The row a bee is on, and its level there. A model that is not on the list gets a row of its own
+function modelAt(e, rows, model, effort) {
+  const m = (e.alias && e.alias[model]) || model, r = rows.find(x => (m ? (x.vars ? Object.values(x.vars).includes(m) : x.id === m) : x.id === e.def))
+  if (!r && !m && !e.def && (e.efforts || []).length) return { row: { id: '', name: e.label, levels: e.efforts, usual: '' }, level: effort || '' }
+  if (!r) return { row: m ? { id: m, name: modelName(e, m), levels: e.levels ? [] : e.efforts || [], usual: '', fam: familyOf(m), own: true } : null, level: effort || '' }
+  return { row: r, level: r.vars ? Object.keys(r.vars).find(k => r.vars[k] === m) || '' : effort || '' }
+}
+// The level to go on with on another model: the same, or the strongest below it, or its weakest
+const nearLevel = (levels, l) => (!l || !levels.length ? '' : levels.includes(l) ? l : [...levels].reverse().find(x => LEVELS.indexOf(x) <= LEVELS.indexOf(l)) || levels[0])
+// The same list for a form
+function modelOptions(e, cur) {
+  const old = e.old || [], one = m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(modelName(e, m))}</option>`, all = e.models || []
+  return `<option value="">Default model</option>${cur && !all.includes(cur) ? one(cur) : ''}${all.filter(m => !old.includes(m)).map(one).join('')}${old.length ? `<optgroup label="Older">${all.filter(m => old.includes(m)).map(one).join('')}</optgroup>` : ''}`
+}
 
 const STATUS = {
   running: 'Running', paused: 'Paused', stopped: 'Stopped', idle: 'Idle', error: 'Error', sleeping: 'Sleeping', setup: 'Setting up',
@@ -242,6 +274,19 @@ const ICON = {
   briefcase: lu('<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>'),
   book: lu('<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'),
 }
+// The marks of the CLIs (most as in Orca, MIT licence), each in its maker's colour. One without a mark gets its first letter
+const ENGINE_MARK = {
+  claude: ['0 0 24 24', '<path fill="#D97757" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/>'],
+  codex: ['0 0 24 24', '<path fill="currentColor" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/>'],
+  gemini: ['0 0 24 24', '<path fill="#4A86F0" d="M12 1c.9 6.100 4.900 10.100 11 11-6.100.9-10.100 4.900-11 11-.9-6.100-4.900-10.100-11-11 6.100-.9 10.100-4.900 11-11z"/>'],
+  'cursor-agent': ['0 0 24 24', '<path fill="currentColor" d="M12 1.500l9.200 5.250v10.500L12 22.500l-9.200-5.250V6.750zM4.600 7.300L12 11.600v8.900l7.400-13.200z" fill-rule="evenodd"/>'],
+  grok: ['0 0 35 33', '<path fill="currentColor" d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436"/><path fill="currentColor" d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341"/>'],
+  antigravity: ['0 0 24 24', '<path fill="none" stroke="url(#ag-g)" stroke-width="4.200" stroke-linecap="round" d="M3.400 20.500C7.600 18.800 7.700 4 12 4s4.400 14.800 8.600 16.500"/><defs><linearGradient id="ag-g" x1="0" x2="1" y1="0" y2="0"><stop stop-color="#3F7DF0"/><stop offset=".45" stop-color="#F2A33A"/><stop offset=".65" stop-color="#E8553F"/><stop offset="1" stop-color="#3F7DF0"/></linearGradient></defs>'],
+}
+function engineIcon(e, size = 16) {
+  const m = ENGINE_MARK[e.id]
+  return m ? `<svg class="em" width="${size}" height="${size}" viewBox="${m[0]}" aria-hidden="true">${m[1]}</svg>` : `<span class="em let" style="width:${size}px;height:${size}px">${esc(String(e.label || e.id || '?')[0])}</span>`
+}
 
 // ───────── Copy ─────────
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'], DAYS3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -426,7 +471,7 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
 // A bee's Home Chat is the bee itself. Every further chat is a record of its own that falls back to the bee for everything it does not
 // say (engine, model, folder, role), so only what belongs to one conversation is kept apart: its session, its queue, how it is doing
 const CHAT_OWN = ['sessionId', 'sessionCwd', 'context', 'given', 'costMark', 'queue', 'qhold', 'ctx', 'tail', 'approvals', 'asks', 'hand', 'runStart', 'lastRunAt', 'lastEndAt', 'lastCost', 'interrupted',
-  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff']
+  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn']
 function asChat(bee, rec) {
   const base = Object.create(bee)
   for (const k of CHAT_OWN) base[k] = undefined
@@ -481,4 +526,4 @@ function popup(html, onOpen) {
 }
 
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

@@ -44,4 +44,14 @@ function scan(entries) {
   return [...files.values(), ...links.values()]
 }
 
-module.exports = { scan, kindOf, extOf, canOpen, siteOf, DOC, IMG }
+// What an earlier part of the log had, and what came after it
+function merge(a, b) {
+  const by = new Map(a.map(x => [x.path || x.url, x]))
+  for (const x of b) {
+    const old = by.get(x.path || x.url)
+    by.set(x.path || x.url, !old ? x : x.kind === 'link' ? { ...x, label: old.label || x.label, t: Math.max(old.t, x.t) } : { ...x, t: Math.max(old.t, x.t), via: old.via === 'wrote' ? 'wrote' : x.via })
+  }
+  return [...by.values()]
+}
+
+module.exports = { scan, merge, kindOf, extOf, canOpen, siteOf, DOC, IMG }

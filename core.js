@@ -19,7 +19,7 @@ function folderFor(name, taken) {
 }
 
 // ───────── Engines ─────────
-const m = (flag, a) => (a.model ? [flag, a.model] : [])
+const m = (flag, a) => (a.model ? [flag, a.model] : []), settings = o => (Object.keys(o).length ? ['--settings', JSON.stringify(o)] : [])
 // Tools Claude Code lists but cannot run without its own UI; left on, bees try them and get an error
 // Also off: Claude Code's own cross-session messaging and scheduling. A bee asked to "tell Wasabi" would otherwise message unrelated Claude sessions on this Mac
 const HEADLESS_OFF = 'Artifact,ArtifactComments,ArtifactData,ExitPlanMode,ListAgents,SendMessage,CronCreate,CronDelete,CronList,ScheduleWakeup'
@@ -46,10 +46,10 @@ function parseInit(o) {
 const card = (a, ctx) => !!(ctx && ctx.mcp && (a.permission === 'ask' || a.chrome))
 const ENGINES = {
   claude: {
-    label: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', url: 'https://code.claude.com/docs/en/setup', models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-    // Exact versions, so the button says what runs; the aliases opus / sonnet / haiku / fable still work when typed
-    names: { 'claude-fable-5-2': 'Fable 5.2', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' },
-    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a),
+    label: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', url: 'https://code.claude.com/docs/en/setup', models: ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
+    // Until Claude Code has said which it has (models.js). Exact versions, so the button says what runs; the aliases opus / sonnet / haiku / fable still work when typed
+    names: { 'claude-opus-5-6': 'Opus 5.6', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-6': 'Sonnet 5.6', 'claude-haiku-5-5': 'Haiku 5.5' }, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a), ...(a.effort ? ['--effort', a.effort] : []),
       // ctx.mcp: the app's own server, with the bee's tools (ctx.tools) and the approval card. The card is used always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
       // waits for an OK. Such a bee cannot skip permissions outright: with full access the app allows everything but the browser itself
       ...(a.permission === 'full' && !card(a, ctx) ? ['--dangerously-skip-permissions']
@@ -61,20 +61,22 @@ const ENGINES = {
       ...(a.noSkills && !String(p).startsWith('/') ? ['--disable-slash-commands'] : []),
       // the user's own Chrome, through the Claude in Chrome extension.
       // An "ask" rule for the whole browser server: Claude Code would otherwise let most of its tools through without a question
-      ...(a.chrome ? ['--chrome', '--settings', '{"permissions":{"ask":["mcp__claude-in-chrome"]}}'] : []),
+      ...(a.chrome ? ['--chrome'] : []),
+      // Ultracode: it may set many agents of its own to work. Not while it only looks around, or for a command such as /compact
+      ...settings({ ...(a.chrome ? { permissions: { ask: ['mcp__claude-in-chrome'] } } : {}), ...(a.ultra && a.kind !== 'look' && !String(p).startsWith('/') ? { ultracode: true } : {}) }),
       // built-in tools only: leave out the MCP servers from the user's own Claude Code setup (their tool lists ride along on every round)
       ...(a.noMcp ? ['--strict-mcp-config', ...(ctx.mcp && (ctx.tools || card(a, ctx)) ? [] : ['--mcp-config', '{"mcpServers":{}}'])] : []),
       // fork: a copy of the session goes on, from the reply given (at) or from its end; the first one stays as it is
       ...(a.sessionId ? ['--resume', a.sessionId, ...(a.fork ? ['--fork-session', ...(a.fork.at ? ['--resume-session-at', a.fork.at] : [])] : [])] : [])],
   },
   codex: {
-    label: 'Codex CLI', cmd: 'codex', install: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex', models: ['gpt-5.3-codex', 'gpt-5.2'],
-    args: (a, p) => ['exec', '--json', '--skip-git-repo-check', ...m('-m', a),
+    label: 'Codex CLI', cmd: 'codex', install: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex', models: ['gpt-5.3-codex', 'gpt-5.2'], names: { 'gpt-5.3-codex': 'GPT-5.3 Codex', 'gpt-5.2': 'GPT-5.2' }, efforts: ['low', 'medium', 'high', 'xhigh'],
+    args: (a, p) => ['exec', '--json', '--skip-git-repo-check', ...m('-m', a), ...(a.effort ? ['-c', `model_reasoning_effort="${a.effort}"`] : []),
       ...(a.kind === 'look' ? ['-s', 'read-only'] : a.permission === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write']),
       ...(a.sessionId ? ['resume', a.sessionId] : []), p],
   },
   gemini: {
-    label: 'Gemini CLI', cmd: 'gemini', install: 'npm install -g @google/gemini-cli', url: 'https://github.com/google-gemini/gemini-cli', models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+    label: 'Gemini CLI', cmd: 'gemini', install: 'npm install -g @google/gemini-cli', url: 'https://github.com/google-gemini/gemini-cli', models: ['gemini-2.5-pro', 'gemini-2.5-flash'], names: { 'gemini-2.5-pro': 'Gemini 2.5 Pro', 'gemini-2.5-flash': 'Gemini 2.5 Flash' },
     // The folder is trusted through the environment: --skip-trust only exists from 0.39 on, and older versions stop at an option they do not know
     env: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
     args: (a, p) => ['-p', p, '-o', 'stream-json', ...m('-m', a),
@@ -251,6 +253,8 @@ function compactWhy(a, st = {}, now = Date.now()) {
   if (st.compactCold !== false && c.used >= BIG && idle > COLD_MS) return `This session holds ${kTok(c.used)} tokens and sat idle for ${Math.round(idle / 3600000)} h: compacting first so the round does not re-read all of it`
   return ''
 }
+// So full that the next round may not fit: no time to answer first and make room later
+const tight = a => { const c = a.context || {}; return (c.used || 0) >= 0.85 * (c.window || WINDOW) }
 
 // Search: where q occurs in text → {text, at, len}: one line of context around the first match, or null. Case-insensitive
 function snippet(text, q, width = 90) {
@@ -554,19 +558,29 @@ function relayPlan(agents, a, reply, ctx = {}) {
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const IDENT = { GIT_AUTHOR_NAME: 'Agent Hive', GIT_AUTHOR_EMAIL: 'hive@localhost', GIT_COMMITTER_NAME: 'Agent Hive', GIT_COMMITTER_EMAIL: 'hive@localhost' }
 
+const PLAIN = ['-c', 'core.quotepath=off']          // file names as they are, not spelled out in numbers
 function git(dir, args, opts = {}) {
-  return execFileSync('git', args, {
+  return execFileSync('git', [...PLAIN, ...args], {
     cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...opts.env },
   }).replace(/\s+$/, '')
 }
 const tryGit = (dir, args, opts) => { try { return git(dir, args, opts) } catch { return null } }
 
+// Asked all the time, and git answers on the app's main thread, which holds up everything else: a folder with no .git above it is no repo,
+// and what git said holds for some seconds
+const repos = new Map()
 function repoInfo(dir) {
   try {
     if (!fs.statSync(dir).isDirectory()) return null
-    const top = git(dir, ['rev-parse', '--show-toplevel'])
-    return { top, prefix: git(dir, ['rev-parse', '--show-prefix']).replace(/\/$/, '') }
+    const real = fs.realpathSync(dir)
+    let up = real
+    while (!fs.existsSync(path.join(up, '.git'))) { if (path.dirname(up) === up) return null; up = path.dirname(up) }
+    const hit = repos.get(real)
+    if (hit && hit.up === up && Date.now() - hit.t < 5000) return { top: hit.top, prefix: hit.prefix }
+    const [top, prefix = ''] = git(dir, ['rev-parse', '--show-toplevel', '--show-prefix']).split('\n'), r = { top, prefix: prefix.replace(/\/$/, '') }
+    repos.set(real, { ...r, up, t: Date.now() })
+    return r
   } catch { return null }
 }
 const headOf = dir => tryGit(dir, ['rev-parse', '--verify', '-q', 'HEAD'])
@@ -588,20 +602,22 @@ function snapshot(dir, idx) {
 
 // The same without holding up the app: each git command runs on its own, and a folder that takes too long is given up on. → the commit, or ''
 function gitAsync(dir, args, env, ms = 20000) {
-  return new Promise((resolve, reject) => execFile('git', args, { cwd: dir, env: { ...process.env, ...env }, timeout: ms, maxBuffer: 64 << 20 }, (e, out) => (e ? reject(e) : resolve(String(out).trim()))))
+  return new Promise((resolve, reject) => execFile('git', [...PLAIN, ...args], { cwd: dir, env: { ...process.env, ...env }, timeout: ms, maxBuffer: 64 << 20 }, (e, out) => (e ? reject(e) : resolve(String(out).trim()))))
 }
 // New files that git does not ignore are copied into the repo's object store. A folder full of video is left alone: it would grow by that much
 const SNAP_MAX = 200 << 20
 async function snapshotAsync(dir, idx, max = SNAP_MAX) {
-  const top = await gitAsync(dir, ['rev-parse', '--show-toplevel']), real = path.resolve(dir, await gitAsync(dir, ['rev-parse', '--git-path', 'index']))
-  const fresh = (await gitAsync(top, ['ls-files', '-o', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
-  let size = 0
-  for (const f of fresh.slice(0, 20001)) { try { size += (await fs.promises.lstat(path.join(top, f))).size } catch {} }
-  if (size > max || fresh.length > 20000) throw new Error('Too much to keep a copy of')
+  const [top, index] = (await gitAsync(dir, ['rev-parse', '--show-toplevel', '--git-path', 'index'])).split('\n'), real = path.resolve(dir, index)
+  if (max < Infinity) {
+    const fresh = (await gitAsync(top, ['ls-files', '-o', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+    let size = 0
+    for (const f of fresh.slice(0, 20001)) { try { size += (await fs.promises.lstat(path.join(top, f))).size } catch {} }
+    if (size > max || fresh.length > 20000) throw new Error('Too much to keep a copy of')
+  }
   fs.mkdirSync(path.dirname(idx), { recursive: true }); copyIndex(real, idx)
   const env = { GIT_INDEX_FILE: idx, ...IDENT }
-  await gitAsync(top, ['add', '-A', ':/'], env)
-  const tree = await gitAsync(top, ['write-tree'], env), head = headOf(top)
+  await gitAsync(top, ['add', '-A', ':/'], env, 60000)
+  const [tree, head] = await Promise.all([gitAsync(top, ['write-tree'], env), gitAsync(top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => '')])
   return gitAsync(top, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-m', 'hive snapshot'], env)
 }
 // What differs between now and a snapshot, inside dir. → [{file, st: 'A' | 'M' | 'D'}], as it reads from the snapshot to now
@@ -688,9 +704,9 @@ function prUrl(origin, branch) {
 const repoLabel = url => { const r = parseRemote(url); return r ? r.repo : path.basename(String(url || '').replace(/\.git$/, '').replace(/\/+$/, '')) }
 
 module.exports = { BROWSER_SYS, HEADLESS_OFF, BEE_SYS, BEE_TOOLS_SYS, mcpPrefix, parseInit,
-  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, kTok, snippet, BIG, makeParser, descOf,
+  MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, tight, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
-  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, changedSince, restoreTo, syncWorktree, worktreeDiff, wtPath,
+  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, gitAsync, changedSince, restoreTo, syncWorktree, worktreeDiff, wtPath,
   validGitUrl, validBranch, gitSteps, sameUrl, parseRemote, prUrl, repoLabel,
   slug, folderFor, ymd, hm, pad,
 }

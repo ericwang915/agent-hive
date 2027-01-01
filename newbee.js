@@ -75,7 +75,7 @@ function drawCli() {
   const e = eng(F.engine), own = e.template !== null, sel = $('#nb-model'), none = !S.engines.some(x => x.installed && !x.custom), cc = eng('claude')
   sel.closest('label').hidden = own
   sel.disabled = !!e.noModel
-  sel.innerHTML = e.noModel ? '<option value="">From its own settings</option>' : `<option value="">Default model</option>${(e.models || []).map(m => `<option value="${esc(m)}" ${F.model === m ? 'selected' : ''}>${esc(e.names?.[m] || m)}</option>`).join('')}`
+  sel.innerHTML = e.noModel ? '<option value="">From its own settings</option>' : modelOptions(e, F.model)
   if (own && !F.template) F.template = e.template || ''
   $('#nb-cli').innerHTML = (none ? `<div class="hint warn">No agent CLI was found on this Mac, so a bee has nothing to run on. To install Claude Code, run this in Terminal, then run <code>claude</code> once to sign in:
     <div class="row" style="margin:6px 0"><code class="grow" style="user-select:all">${esc(cc.install)}</code><button type="button" class="btn sm" data-act="copy-install">Copy</button><button type="button" class="btn sm" data-act="recheck">Check again</button></div>

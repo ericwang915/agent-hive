@@ -96,13 +96,13 @@ const qOpen = () => { const t = $('#q-edit'); return t ? t.closest('[data-qid]')
 const HELD = { stopped: 'On hold since you stopped it', failed: 'On hold: the last round failed', restart: 'On hold since the restart' }
 const QWHY = { schedule: 'Scheduled run', event: 'Event', handoff: 'Relay', feedback: 'Review feedback', queen: 'From Queen', room: 'From a group', bee: 'From another bee', resume: 'Resume' }
 function renderQueue() {
-  const box = $('#queue'), list = A.queue || [], mine = list.filter(q => q.mine), rest = list.filter(q => !q.mine)
-  const key = JSON.stringify([mine.map(q => [q.id, q.prompt]), rest.length, A.qhold, qEdit])
+  const box = $('#queue'), list = A.queue || [], mine = list.filter(q => q.mine), rest = list.filter(q => !q.mine), now = mine.length && !A.qhold && onRound()
+  const key = JSON.stringify([mine.map(q => [q.id, q.prompt]), rest.length, A.qhold, qEdit, now])
   if (box._k === key || (qEdit && qOpen() === qEdit && mine.some(q => q.id === qEdit))) return      // a card being edited is left alone
   box._k = key
   if (!mine.some(q => q.id === qEdit)) qEdit = ''
   const btn = (a, icon, title) => `<button class="btn sm icon ghost" data-qa="${a}" title="${title}">${icon}</button>`
-  box.innerHTML = (mine.length || rest.length ? `<div class="qh"><b>${mine.length ? `Queued · ${mine.length}` : 'Next'}</b><span class="grow ell">${A.qhold && mine.length ? HELD[A.qhold] || 'On hold' : ''}${rest.length ? `${mine.length ? ' · ' : ''}${rest.length} more: ${esc([...new Set(rest.map(q => QWHY[q.why] || 'Run'))].join(', '))}` : ''}</span>${A.qhold && mine.length ? '<button class="btn sm primary" data-qa="resume">Send them</button>' : ''}${mine.length ? '<button class="btn sm ghost" data-qa="clear">Clear</button>' : ''}</div>` : '')
+  box.innerHTML = (mine.length || rest.length ? `<div class="qh"><b>${mine.length ? `Queued · ${mine.length}` : 'Next'}</b><span class="grow ell">${A.qhold && mine.length ? HELD[A.qhold] || 'On hold' : ''}${rest.length ? `${mine.length ? ' · ' : ''}${rest.length} more: ${esc([...new Set(rest.map(q => QWHY[q.why] || 'Run'))].join(', '))}` : ''}</span>${A.qhold && mine.length ? '<button class="btn sm primary" data-qa="resume">Send them</button>' : ''}${now ? '<button class="btn sm" data-qa="now" title="Interrupts the round (⌘↩)">Send now</button>' : ''}${mine.length ? '<button class="btn sm ghost" data-qa="clear">Clear</button>' : ''}</div>` : '')
     + mine.map(q => (qEdit === q.id ? `<div class="qc edit" data-qid="${q.id}"><textarea id="q-edit" rows="3" spellcheck="false">${esc(q.prompt)}</textarea><div class="row"><span class="grow"></span><button class="btn sm ghost" data-qa="cancel">Cancel</button><button class="btn sm primary" data-qa="save">Save</button></div></div>`
       : `<div class="qc" draggable="true" data-qid="${q.id}"><span class="tx">${esc(q.prompt.slice(0, 400))}</span>${btn('now', ICON.up, 'Send now: interrupts the round')}${btn('edit', ICON.edit, 'Edit')}${btn('remove', ICON.x, 'Remove')}</div>`)).join('')
   const t = $('#q-edit')
@@ -119,7 +119,7 @@ $('#queue').addEventListener('click', e => {
   if (k === 'edit') qStart(id)
   else if (k === 'cancel') { qEdit = ''; $('#queue')._k = ''; $('#queue').innerHTML = ''; renderQueue() }
   else if (k === 'save') qSave()
-  else qDo(k, id)
+  else qDo(k, k === 'now' && !id ? (A.queue.find(q => q.mine) || {}).id : id)
 })
 $('#queue').addEventListener('keydown', e => {
   if (e.target.id !== 'q-edit' || e.isComposing) return
@@ -338,7 +338,10 @@ function growMsg() { const m = $('#c-msg'); if (m) { m.style.height = 'auto'; m.
 
 // A card that comes up above the message box takes room from the conversation: whoever was at its end stays there
 let pinned = true
-pane.addEventListener('scroll', () => { pinned = nearBottom() }, { passive: true })
+pane.addEventListener('scroll', () => { if (!away()) pinned = nearBottom() }, { passive: true })
 new ResizeObserver(() => { if (pinned) toBottom() }).observe(pane)
+// A picture has no size until it is there, and then pushes down what is under it
+pane.addEventListener('load', e => { if (pinned && e.target.tagName === 'IMG') toBottom() }, true)
+pane.addEventListener('toggle', () => { if (!away()) pinned = nearBottom() }, true)          // steps that were opened are being read
 
 boot()

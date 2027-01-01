@@ -301,7 +301,8 @@ module.exports = deps => {
       deps.hand(b.id, b.hand.reason)
       deps.tell(b.id, `hands you its browser: ${b.hand.reason}`)
       const how = await until(b)
-      b.hand = null
+      b.hand = null; deps.hand(b.id, '')
+      if (how.say) return `The user answered in the chat instead of giving the browser back, so what you asked for may not be done. They say: ${how.say}\nGo by what they say now.${wcOf(cur(b)) ? `\nNow on: ${where(wcOf(cur(b)))}` : ''}`
       if (how !== 'back') throw new Error('Stopped')
       const note = b.note; b.note = ''
       return `The user gave the browser back.${note ? ` They say: ${note}` : ''}${wcOf(cur(b)) ? `\nNow on: ${where(wcOf(cur(b)))}` : ''}`
@@ -416,6 +417,7 @@ module.exports = deps => {
         if (!b.told) { b.told = true; deps.tell(b.id, 'waits for its browser: give it back when you are done') }
         deps.hand(b.id, 'It waits until you give its browser back')
         const how = await until(b); deps.hand(b.id, '')
+        if (how.say) throw new Error(`The user still has the browser. They say in the chat: ${how.say}\nGo by what they say now, and leave the browser alone until they give it back`)
         if (how !== 'back') throw new Error('Stopped')
       }
       const errs = b.errs
@@ -431,5 +433,7 @@ module.exports = deps => {
     return job
   }
   const hide = () => { want = null; away() }
-  return { tool, view, user, pub, gone, hide, load, logOf }
+  // What the user writes in the chat reaches a bee that waits for them here → did one wait?
+  const said = (id, text) => { const b = all.get(id); if (!b || !b.free) return false; b.free({ say: text }); return true }
+  return { tool, said, view, user, pub, gone, hide, load, logOf }
 }

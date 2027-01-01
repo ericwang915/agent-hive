@@ -67,9 +67,19 @@ const Web = (() => {
   }
 
   // ───────── Where the page goes ─────────
-  // Asked again and again while the tab is open: the panel is dragged, a banner appears, a menu opens over it
-  let timer = null, busy = false
-  function follow() { if (!timer) timer = setInterval(look, 80); look() }
+  // Asked again and again while the tab is open: a banner appears, a menu opens over it. For a moment after the user did something, and while its place
+  // changes size, with every frame, so that the page does not trail behind
+  let timer = null, busy = false, until = 0, seen = null
+  const chase = () => { look(); if (performance.now() < until) requestAnimationFrame(chase) }
+  const soon = () => { if (!timer) return; const on = performance.now() < until; until = performance.now() + 400; if (!on) requestAnimationFrame(chase) }
+  const sized = new ResizeObserver(soon)
+  for (const k of ['pointerdown', 'pointerup', 'keydown', 'contextmenu']) document.addEventListener(k, soon, true)
+  function follow() {
+    if (!timer) timer = setInterval(look, 80)
+    const el = $('#web-stage')
+    if (el !== seen) { if (seen) sized.unobserve(seen); if (el) sized.observe(el); seen = el }
+    look()
+  }
   async function look() {
     if (busy) return
     const el = $('#web-stage'), on = !!el && el.offsetParent !== null && view === 'bee' && beeTab === 'browser' && panelOn() && document.visibilityState !== 'hidden', r = on ? el.getBoundingClientRect() : null

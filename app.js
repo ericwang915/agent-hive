@@ -204,7 +204,7 @@ function combHtml(list, width) {
 }
 
 const GAP = 18          // grid gap, keep in sync with .grid in style.css
-const subline = a => [eng(a.engine).label, a.model, a.queue && a.queue.length ? `${a.queue.length} queued` : ''].filter(Boolean).join(' · ')
+const subline = a => [eng(a.engine).label, a.model && modelName(eng(a.engine), a.model), a.queue && a.queue.length ? `${a.queue.length} queued` : ''].filter(Boolean).join(' · ')
 const tailHtml = a => `<button class="tail" data-act="chat" data-id="${a.id}" title="Open chat">${a.tail && a.tail.length ? a.tail.map(l => `<div>${esc(l)}</div>`).join('') : '<div class="empty">No output yet</div>'}</button>`
 function schedMeta(a) {
   if (!scheduled(a)) return 'Manual'
@@ -381,7 +381,7 @@ function updEngine() {
     el.innerHTML = `<div class="hint">${esc(e.label)} takes its model from its own settings</div>`
   } else {
     // A bee starts on the CLI's default model; the model button under the chat box changes it at any time
-    el.innerHTML = `<div class="hint">${F.model ? `Model: <b>${esc(e.names?.[F.model] || F.model)}</b>` : 'Starts on the default model'} · change it in the chat, with the model button under the message box</div>`
+    el.innerHTML = `<div class="hint">${F.model ? `Model: <b>${esc(modelName(e, F.model))}</b>` : 'Starts on the default model'} · change it in the chat, with the model button under the message box</div>`
   }
   updBeh(); updPreview()
 }
@@ -500,8 +500,8 @@ function buildDash() {
   $('#v-dash').innerHTML = `
   <div class="page-head"><div class="grow"><h1 class="round">Dashboard</h1></div>
     <div class="dash-ctl"><input type="date" id="d-date"> Budget $<input type="number" id="d-budget" min="0" step="1" placeholder="No limit"> Report <input type="time" id="d-time">
-    <span title="A Claude Code bee whose session is fuller than this is compacted before its next round. With a 1M-token window the percentage counts against 200k. 0 turns it off">Compact at <input type="number" id="d-compact" min="0" max="95" step="5">%</span>
-    <label class="check" style="align-items:center" title="A session over 100k tokens that sat idle for an hour has lost its prompt cache; compact it before the next round instead of re-reading all of it"><input type="checkbox" id="d-cold">and when idle</label>
+    <span title="A Claude Code bee whose session is fuller than this is compacted after it answered, once its chat is quiet. With a 1M-token window the percentage counts against 200k. 0 turns it off">Compact at <input type="number" id="d-compact" min="0" max="95" step="5">%</span>
+    <label class="check" style="align-items:center" title="A session over 100k tokens that sat idle for an hour is read again in full, which costs more; it is compacted right after that round"><input type="checkbox" id="d-cold">and when idle</label>
     <span title="Model for the daily report, Dreamer and Gardener">Chores <select id="d-chore"><option value="">Default</option><option value="haiku">haiku</option><option value="sonnet">sonnet</option><option value="opus">opus</option></select></span>
     <button class="btn primary" data-act="queen-report" id="d-go">Generate report</button></div></div>
   <div id="dash-body"></div>`
@@ -1060,8 +1060,8 @@ function renderSettings() {
     ${row('Daily report', 'The Queen writes up the day at this time.', `<input type="time" data-set="reportTime" value="${esc(st.reportTime || '18:00')}">`)}
     ${row('Daily budget', 'Bees stop starting new rounds once the day has cost this much. Empty means no limit.', `<span class="set-unit">$<input type="number" data-set="budget" min="0" step="1" placeholder="No limit" value="${st.budget || ''}"></span>`)}</div>
   <div class="set-sec"><h3 class="round">Sessions</h3>
-    ${row('Compact a session when it is this full', 'A Claude Code bee over this share of its context window is compacted before its next round. With a 1M-token window the share counts against 200k. 0 turns it off.', `<span class="set-unit"><input type="number" data-set="compactAt" min="0" max="95" step="5" value="${st.compactAt || 0}">%</span>`)}
-    ${chk('compactCold', st.compactCold !== false, 'Also compact after a long pause', 'A session over 100k tokens that sat idle for an hour has lost its prompt cache; compacting it first is cheaper than reading all of it again.')}
+    ${row('Compact a session when it is this full', 'Once a Claude Code bee is over this share of its context window, it is compacted after it answered and its chat is quiet. With a 1M-token window the share counts against 200k. 0 turns it off.', `<span class="set-unit"><input type="number" data-set="compactAt" min="0" max="95" step="5" value="${st.compactAt || 0}">%</span>`)}
+    ${chk('compactCold', st.compactCold !== false, 'Also compact after a long pause', 'A session over 100k tokens that sat idle for an hour is read again in full, which costs more. It is compacted right after that round, so it happens once.')}
     ${chk('limitGo', st.limitGo !== false, 'Go on after a usage limit', 'When a CLI says its limit is used up, the bee waits and picks up by itself once it is over.')}
     ${row('Model for chores', 'The daily report, the Dreamer and the Gardener use this model.', `<select data-set="choreModel">${[['', 'Default'], ['haiku', 'haiku'], ['sonnet', 'sonnet'], ['opus', 'opus']].map(([v, l]) => `<option value="${v}"${(st.choreModel || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}</div>
   <div class="set-sec"><h3 class="round">Notifications</h3><div class="sub">Only while you are looking at something else. Everything also stands under Activity.</div>
@@ -1346,9 +1346,9 @@ function openGroup(id) {
     if (t.id === 'g-model') GF.model = t.value }
   // the models of the chosen CLI; with Automatic, or a CLI that takes no model, there is nothing to choose
   const models = () => {
-    const e = GF.engine ? eng(GF.engine) : null, list = e && !e.noModel ? e.models || [] : [], sel = $('#g-model')
+    const e = GF.engine ? eng(GF.engine) : null, sel = $('#g-model')
     if (!e || e.noModel) GF.model = ''
-    sel.innerHTML = `<option value="">Default model</option>${GF.model && !list.includes(GF.model) ? `<option value="${esc(GF.model)}" selected>${esc(GF.model)}</option>` : ''}${list.map(m => `<option value="${esc(m)}" ${GF.model === m ? 'selected' : ''}>${esc(e.names?.[m] || m)}</option>`).join('')}`
+    sel.innerHTML = modelOptions(e && !e.noModel ? e : {}, GF.model)
     sel.hidden = !e || e.noModel
     $('#g-engine-hint').textContent = e ? `If ${e.label} does not answer, Queen carries on with the next CLI that works.` : 'Claude Code first, then the next one that answers.'
   }
@@ -1575,6 +1575,7 @@ async function boot() {
   let last = ''          // the chat that was in front when the window closed
   try { last = localStorage.getItem('last-bee') || '' } catch {}
   if (chatById(last)) openBee(last); else show('hive')
+  setTimeout(() => requestIdleCallback(warmFrames), 1500)
   loadQueenLine()
   hive.on('agents', d => {
     takeBees(S, d)

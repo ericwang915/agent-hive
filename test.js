@@ -63,6 +63,10 @@ const at = s => new Date(s)
       { role: 'assistant', t: 12, text: 'Updated tmp/sg_daily.png again and https://claude.ai/artifact/xyz' }, { role: 'assistant', sub: true, t: 13, text: 'sub.pdf' }, { role: 'user', t: 14, text: 'user.pdf https://user.example' }])
     eq(got.filter(x => x.kind === 'file').map(x => [x.path, x.t, x.via]), [['/w/report.md', 9, 'wrote'], ['tmp/sg_daily.png', 12, 'named'], ['~/out/周报 v2.pdf', 10, 'named']])
     eq(got.filter(x => x.kind === 'link').map(x => [x.url, x.site, x.label, x.t]), [['https://docs.google.com/presentation/d/1AbC/edit#slide=id.p', 'Google Slides', 'Q4 deck', 10], ['https://claude.ai/artifact/xyz', 'Claude artifact', '', 12], ['https://example.com/a_(b)', 'example.com', '', 10]])
+    // read in two parts, as the log grows: the same as in one go
+    const rows = [{ role: 'tool', name: 'Write', input: { file_path: '/w/a.md' }, t: 1 }, { role: 'assistant', t: 2, text: 'In `b.png`, see [Deck](https://docs.google.com/presentation/d/1/edit)' }, { role: 'assistant', t: 3, text: 'Again /w/a.md, b.png and https://docs.google.com/presentation/d/1/edit' }]
+    const by = l => l.map(x => [x.path || x.url, x.t, x.via, x.label]).sort()
+    for (const k of [0, 1, 2, 3]) eq(by(o.merge(o.scan(rows.slice(0, k)), o.scan(rows.slice(k)))), by(o.scan(rows)))
   }
   { // event triggers
     const ev = require('./events'), bees = [{ id: 'a', name: 'Mochi' }, { id: 'b', name: 'Pip' }]
@@ -99,6 +103,24 @@ const at = s => new Date(s)
   eq(c({ engine: 'claude', permission: 'ask' }).args.includes('--mcp-config'), false)        // omitted without mcp
   eq(c({ engine: 'claude', permission: 'safe' }, { mcp: '{}' }).args.includes('--mcp-config'), false)
   eq(c({ engine: 'codex' }).args, ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', 'hi'])
+  { // how hard it thinks, and Ultracode, which shares its settings with Chrome
+    const has = (o, p = 'hi') => { const x = command({ engine: 'claude', model: '', permission: 'full', ...o }, p).args, v = f => x[x.indexOf(f) + 1]; return [x.includes('--effort') && v('--effort'), x.includes('--settings') && JSON.parse(v('--settings'))] }
+    eq(has({}), [false, false]); eq(has({ effort: 'high', ultra: true }), ['high', { ultracode: true }]); eq(has({ ultra: true, chrome: true })[1], { permissions: { ask: ['mcp__claude-in-chrome'] }, ultracode: true })
+    eq(has({ ultra: true }, '/compact')[1], false); eq(has({ ultra: true, kind: 'look' })[1], false)
+    assert.ok(c({ engine: 'codex', effort: 'low' }).args.includes('model_reasoning_effort="low"'))
+  }
+  { // the model menu: what Claude Code says it has, and one row for a model that goes by another name at each level
+    const M = require('./models'), L = ['low', 'medium', 'high'], got = M.parse([{ value: 'default', resolvedModel: 'claude-opus-5-6' }, { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6', supportsEffort: true, supportedEffortLevels: L },
+      { value: 'sonnet[1m]', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6 (1M)' }, { value: 'claude-opus-5', resolvedModel: 'claude-opus-5', displayName: 'Claude Opus 5', overflow: true }, { value: 'soon', disabled: true }, null])
+    eq([got.models, got.old, got.def, got.alias, got.names['claude-opus-5']], [['claude-opus-5-6', 'claude-sonnet-5-6[1m]', 'claude-opus-5'], ['claude-opus-5'], 'claude-opus-5-6', { opus: 'claude-opus-5-6', 'sonnet[1m]': 'claude-sonnet-5-6[1m]' }, 'Opus 5']); eq(M.parse(null).models, [])
+    const e = { ...got, usual: { 'claude-opus-5-6': 'medium' }, ultra: {} }, rows = common.modelRows(e), at = (m, l) => { const x = common.modelAt(e, rows, m, l); return [x.row && x.row.id, x.level] }
+    eq(rows.map(r => [r.name, r.levels.length, r.usual, r.old]), [['Opus 5.6', 3, 'medium', false], ['Sonnet 5.6 (1M)', 0, '', false], ['Opus 5', 0, '', true]])
+    eq([at('', ''), at('opus', 'high'), at('mine', '')], [['claude-opus-5-6', ''], ['claude-opus-5-6', 'high'], ['mine', '']])
+    const g = { models: ['n-high', 'n-low', 'orc'], names: { 'n-high': 'Neon (High)', 'n-low': 'Neon (Low)', orc: 'Orchestrator (Neon)' } }, gr = common.modelRows(g)
+    eq(gr.map(r => [r.name, r.levels]), [['Neon', ['low', 'high']], ['Orchestrator (Neon)', []]]); eq(common.modelAt(g, gr, 'n-low', 'max').level, 'low'); eq(gr[0].vars.high, 'n-high')
+    eq([common.nearLevel(L, 'max'), common.nearLevel(L, 'low'), common.nearLevel(['high'], 'low'), common.nearLevel([], 'low'), common.nearLevel(L, '')], ['high', 'low', 'high', '', '']); eq(common.levelName('xhigh'), 'XHigh')
+    eq(['claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5', 'gpt-5.2', 'opus'].map(m => common.modelName({}, m)), ['Opus 5.5', 'Haiku 4.5', 'Opus 5', 'gpt-5.2', 'opus'])      // a CLI that does not say what it has
+  }
   eq(c({ engine: 'codex', permission: 'safe', model: 'gpt-5.2', sessionId: 't1' }).args, ['exec', '--json', '--skip-git-repo-check', '-m', 'gpt-5.2', '-s', 'workspace-write', 'resume', 't1', 'hi'])
   eq(c({ engine: 'gemini' }).args, ['-p', 'hi', '-o', 'stream-json', '--yolo'])
   eq(c({ engine: 'gemini' }).env, { GEMINI_CLI_TRUST_WORKSPACE: 'true' })          // trusted through the environment: versions before 0.39 do not know --skip-trust
@@ -436,6 +458,7 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   eq(g(repo, 'log', '-1', '--format=%an', snap), 'Agent Hive')
   eq(core.repoInfo(path.join(repo, 'sub')), { top: repo, prefix: 'sub' })
   eq(core.repoInfo(tmp), null)
+  { const f = path.join(repo, '周报 1.md'); fs.writeFileSync(f, 'x'); eq(core.git(repo, ['ls-files', '--others', '--', f]), '周报 1.md'); fs.rmSync(f) }      // names as they are
 
   const wt = core.wtPath({ id: 'abcd1234', name: 'Mo Chi' }, repo)
   eq(wt, path.join(tmp, '.hive-worktrees', 'repo-mo-chi-abcd'))
@@ -839,6 +862,8 @@ fs.rmSync(tmp, { recursive: true, force: true })
   // a 1M window: the percentage counts against 200k at most
   eq([core.compactWhy({ ...B, context: { used: 99000, window: 1e6 } }, { compactAt: 50 }, 2000), core.compactWhy({ ...B, context: { used: 101000, window: 1e6 } }, { compactAt: 50 }, 2000), core.compactWhy({ ...B, context: { used: 101000 } }, { compactAt: 50 }, 2000)],
     ['', 'This session holds 101k tokens: compacting first', 'This session holds 101k tokens: compacting first'])
+  // room is made after the answer, unless the next round may not fit
+  eq([core.tight({ context: { used: 231000, window: 1e6 } }), core.tight({ context: { used: 860000, window: 1e6 } }), core.tight({ context: { used: 171000 } }), core.tight({})], [false, true, true, false])
   eq([core.compactWhy({ ...B, engine: 'codex' }, { compactAt: 50 }), core.compactWhy({ ...B, sessionId: '' }, { compactAt: 50 }), core.compactWhy({ ...B, context: undefined }, { compactAt: 50 })], ['', '', ''])
   const args = x => core.command({ engine: 'claude', workspace: '/tmp', ...x }, 'hi', { mcp: '{"x":1}' }).args
   eq([core.mcpPrefix('claude.ai Google Drive'), core.mcpPrefix('plugin:engineering:slack'), core.mcpPrefix('audiee'), core.mcpPrefix('claude.ai Interactive Brokers (IBKR)')], ['mcp__claude_ai_Google_Drive', 'mcp__plugin_engineering_slack', 'mcp__audiee', 'mcp__claude_ai_Interactive_Brokers_IBKR'])
@@ -1106,7 +1131,7 @@ fs.rmSync(tmp, { recursive: true, force: true })
     run: (a, prompt, why, meta = {}) => { ran.push({ id: a.id, prompt, why, meta }); a.status = 'running'; a.ctx = { why, auto: meta.auto, autoRun: meta.autoRun }; busy.add(a.id) }, actions: { run: (a, p) => ran.push({ id: a.id, prompt: p, why: 'chat', meta: {} }), stop: a => { busy.delete(a.id); a.status = 'stopped'; a.queue = []; delete a.limit } },
     log: (a, e) => fs.appendFileSync(logFile(a.id), JSON.stringify({ t: Date.now(), ...e }) + '\n'), note: () => {}, idxFile: (a, x = '') => path.join(logs, a.id + x + '.idx'), event: (a, text, kind) => fed.push([a.id, text, kind]), push: () => {}, save: () => {}, send: () => {}, say: () => {}, noteChanges: () => {}, drainFolder: () => {},
     newChat: (b, f) => { const c = asChat(b, { id: 'c' + ++nChat, bee: b.id, kind: 'chat', createdAt: Date.now(), ...f }); S.chats.push(c); return c }, chatDelete: c => { S.chats = S.chats.filter(x => x !== c) }, wsRoot: () => root,
-    layerOf: (r, k) => L.load(r, k) || L.empty(), layerWrite: (r, k, l) => L.save(r, k, l), today: () => '2026-12-31', settleOwed: a => settled.push(a.id), overBudget: () => false, parseSchedule: s => s, needProject: id => S.projects.find(p => p.id === id), dirOf: a => a.workspace, busy: id => busy.has(id), dirBusy: () => false, spare: c => !busy.has(c.id) && !c.pin, newStart: c => { c.sessionId = undefined; c.carry = 'told' }, viewing: () => '',
+    layerOf: (r, k) => L.load(r, k) || L.empty(), layerWrite: (r, k, l) => L.save(r, k, l), today: () => '2026-12-31', settleOwed: a => settled.push(a.id), overBudget: () => false, parseSchedule: s => s, needProject: id => S.projects.find(p => p.id === id), dirOf: a => a.workspace, busy: id => busy.has(id), untidy() {}, dirBusy: () => false, spare: c => !busy.has(c.id) && !c.pin, newStart: c => { c.sessionId = undefined; c.carry = 'told' }, viewing: () => '',
     pexec: async (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), shell: async (cmd, cwd) => { try { return { code: 0, out: execFileSync('/bin/sh', ['-c', cmd], { cwd, encoding: 'utf8' }) } } catch (e) { return { code: e.status || 1, out: '' } } } }
   const desk = require('./desk')(h), [A, B] = S.agents, end = (c, last, clean = true, more = {}) => { busy.delete(c.id); c.status = clean ? 'idle' : 'error'; return desk.after(c, { clean, reply: last, last, err: clean ? '' : last, ms: 5, ...more }) }
   const tool = (a, n, x, close = () => {}) => desk.tool(a, n, x, close)

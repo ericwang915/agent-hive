@@ -57,6 +57,7 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
 
 - **Several chats with one bee.** They share its role, memory and skills. Open one with ⌘T, or put two next to each other.
 - **Write on while it works.** Messages wait in a queue you can edit, reorder or send at once.
+- **One menu for the model.** Every CLI you have with its models, and how hard it thinks. Another CLI can take over a chat and is told what was said so far.
 - **Go back.** Return to an earlier message, with the files as they were, or fork from it into a second chat.
 - **It asks when it is stuck**, with answers to pick from, and it goes on by itself when your plan's usage limit is over.
 - **A terminal, a file editor and previews** of what it made, all in the bee's folder.

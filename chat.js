@@ -18,8 +18,9 @@ const isLead = () => Team.isLead(S.agents, A)
 // ───────── Timeline ─────────
 let tl = $('#tl')
 const pane = $('#pane-chat')
-const nearBottom = () => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120
-const toBottom = () => { pane.scrollTop = pane.scrollHeight }
+// A chat that is not on screen has no size: it is where the user left it, and goes to its end when it comes back (chatplus.js)
+const nearBottom = () => (away() ? pinned : pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120)
+const toBottom = () => { if (away()) pinned = true; else pane.scrollTop = pane.scrollHeight }
 const WHY = { event: () => 'Event', squad: e => `Squad job from ${e.from || 'the group'}`, queen: () => 'From Queen', room: () => 'From group', schedule: () => 'Scheduled', resume: () => 'Auto-resume', bee: e => `From ${e.from || 'another bee'}`, handoff: e => `Relay from ${e.from || 'upstream'}`, feedback: e => `Review from ${e.from || 'Reviewer'}` }
 const IMG_RE = /(?<![\w:/.~-])((?:~\/|\.{0,2}\/)?[\w\-.@\u4e00-\u9fa5]+(?:\/[\w\-.@\u4e00-\u9fa5]+)*\.(?:png|jpe?g|gif|webp|svg))(?![\w/])/gi
 
@@ -84,6 +85,27 @@ function replyHtml(text) {
   return renderMd(r.body, baseDir(), S.home) + `<div class="report">${tag}${r.summary ? `<span class="rp-sum">${sum}</span>` : ''}</div>`
 }
 
+// A long reply is not put together anew for every few words: what stands before its last paragraphs is settled and left alone. It ends where Markdown
+// starts afresh, at a heading or a plain paragraph after an empty line, outside a code block
+function settledAt(s, from) {
+  const lines = s.slice(from).split('\n')
+  let at = from, pos = from, fence = ''
+  for (let i = 0; i < lines.length - 1; i++) {            // the last line is still being written
+    const f = /^\s*(```+|~~~+)/.exec(lines[i])
+    if (f) fence = !fence ? f[1] : f[1][0] === fence[0] && f[1].length >= fence.length ? '' : fence
+    else if (!fence && i && !lines[i - 1].trim() && /^(#{1,6} |[^\s#>|*+\-\d`~<=_[])/.test(lines[i])) at = pos
+    pos += lines[i].length + 1
+  }
+  return at
+}
+function drawLive(md, text) {
+  if (text.length < 3000 || splitReport(text)) { md._src = ''; md._n = 0; md.innerHTML = replyHtml(text); return }
+  if (!md._src || !text.startsWith(md._src)) { md._src = ''; md._n = 0 }
+  const add = s => { const t = document.createElement('template'); t.innerHTML = renderMd(s, baseDir(), S.home); md.append(t.content) }, at = settledAt(text, md._src.length)
+  while (md.childNodes.length > md._n) md.lastChild.remove()
+  if (at > md._src.length) { add(text.slice(md._src.length, at)); md._src = text.slice(0, at); md._n = md.childNodes.length }
+  add(text.slice(at))
+}
 // The reply while it is being written; the finished message replaces it
 let liveNode = null, thinking = false
 function setLive(p) {
@@ -91,7 +113,7 @@ function setLive(p) {
   thinking = !!(p && p.thinking)
   if (p && p.text) {
     if (!liveNode) { liveNode = el('step a live', '<div class="md"></div>'); tl.appendChild(liveNode) }
-    liveNode.querySelector('.md').innerHTML = replyHtml(p.text)
+    drawLive(liveNode.querySelector('.md'), p.text)
   } else if (liveNode && !thinking) { liveNode.remove(); liveNode = null }
   updWorking()
   if (stick) toBottom()
@@ -172,6 +194,8 @@ function toolDone(t, text) {
 // ───────── Entries ─────────
 const iconBtn = (a, icon, title) => `<button class="ib" data-ua="${a}" title="${title}">${ICON[icon]}</button>`
 const ATT_MARK = '\n\nAttachments (read these paths directly):\n'
+const attsOf = s => { const at = s.indexOf(ATT_MARK); return at < 0 ? { text: s, files: [] } : { text: s.slice(0, at), files: s.slice(at + ATT_MARK.length).split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean) } }
+const attsHtml = files => (files.length ? `<div class="u-att">${files.map(attTile).join('')}</div>` : '')
 let older = 0, olderBusy = false                          // where the page shown starts, and whether an earlier one is being put in front of it
 function addEntry(e, live) {
   const stick = live && nearBottom()          // asks the page for its layout: once per entry would make a long conversation slow to open
@@ -181,9 +205,8 @@ function addEntry(e, live) {
   let node = null
   switch (e.role) {
     case 'user': {
-      const tag = WHY[e.why] ? `<span class="u-tag">${esc(WHY[e.why](e))}</span>` : '', at = e.text.indexOf(ATT_MARK), text = at < 0 ? e.text : e.text.slice(0, at)
-      const files = at < 0 ? [] : e.text.slice(at + ATT_MARK.length).split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean), long = text.length > 600 || text.split('\n').length > 8
-      node = el('step user', `${tag}${files.length ? `<div class="u-att">${files.map(attTile).join('')}</div>` : ''}<div class="u-box${long ? ' clip' : ''}">${esc(text)}</div>${long ? '<button class="u-more" data-ua="more">Show the whole message</button>' : ''}
+      const tag = WHY[e.why] ? `<span class="u-tag">${esc(WHY[e.why](e))}</span>` : '', { text, files } = attsOf(e.text), long = text.length > 600 || text.split('\n').length > 8
+      node = el('step user', `${tag}${attsHtml(files)}<div class="u-box${long ? ' clip' : ''}">${esc(text)}</div>${long ? '<button class="u-more" data-ua="more">Show the whole message</button>' : ''}
         <div class="acts1"><time title="${esc(new Date(e.t).toLocaleString())}">${hmTime(e.t)}</time>${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('fork', 'fork', 'Start another chat from here')}${iconBtn('back', 'undo', 'Go back to here and edit')}</div>`)
       node.dataset.t = e.t; node._text = text
       break
@@ -220,7 +243,7 @@ function addEntry(e, live) {
     }
     case 'memory': node = memoryEntry(e); break
     case 'ask': node = el('sys q-asked', `Asked you: ${esc(e.text)}`); break
-    case 'answer': node = el('step user', `<div class="u-box">${esc(e.text)}</div>`); node._text = e.text; break
+    case 'answer': { const { text, files } = attsOf(e.text); node = el('step user', `${attsHtml(files)}<div class="u-box">${esc(text)}</div>`); node._text = text; break }
     case 'limit': node = el('sys', `Usage limit reached. ${e.guess ? 'It did not say until when' : `It is over ${esc(midText(new Date(e.until)))}`}`); node.title = e.text || ''; break
     case 'error': node = el('note1 err', `${ICON.ask}<span class="grow">${esc(e.text)}</span>`); break
     case 'log': {
@@ -236,9 +259,10 @@ function addEntry(e, live) {
       break
     }
     case 'run': {
+      if (live) overAt = A.runStart
       tl.querySelectorAll('.tool.wait').forEach(n => toolDone(n))
       const answer = foldWork(e), took = fmtDur(e.ms || 0), tok = e.tin || e.tout ? `${fmtTok(e.tin || 0)} in / ${fmtTok(e.tout || 0)} out` : '', cost = e.usd ? '$' + e.usd.toFixed(e.usd < 0.1 ? 3 : 2) : ''
-      const end = e.interrupted ? `Interrupted after ${took}` : e.code ? `Ended with an error (exit ${e.code}) after ${took}` : e.code == null && e.signal ? `Ended (${e.signal}) after ${took}` : answer || (tl.lastElementChild && tl.lastElementChild.matches('.cut')) ? '' : `Done in ${took}`
+      const end = e.stopped ? '' : e.interrupted ? `Interrupted after ${took}` : e.code ? `Ended with an error (exit ${e.code}) after ${took}` : e.code == null && e.signal ? `Ended (${e.signal}) after ${took}` : answer || (tl.lastElementChild && tl.lastElementChild.matches('.cut')) ? '' : `Done in ${took}`
       if (answer) answer.appendChild(el('acts1', `${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('forkall', 'fork', 'Continue in another chat')}${iconBtn('top', 'up', 'To the question')}<time>${[hmTime(e.t), took, cost, tok].filter(Boolean).map(esc).join(' · ')}</time>`))
       node = el('runline', esc(end)); node.hidden = !end
       if (live) { markLast(); loadChanges(true); refreshFiles(); if (tab === 'media') loadMedia(true) }
@@ -247,7 +271,7 @@ function addEntry(e, live) {
   }
   if (node) tl.appendChild(node)
   if (live && e.role === 'user' && !WHY[e.why] && node._text && sent[sent.length - 1] !== node._text) sent.push(node._text)
-  if (live) { updWorking(); if (e.role === 'user') drawMarks(); if (stick || e.role === 'user') toBottom() }
+  if (live) { updWorking(); if (e.role === 'user') drawMarks(); if (stick || (e.role === 'user' && !WHY[e.why])) toBottom() }          // one's own message is gone to; a scheduled one does not take the reader away
 }
 const attTile = p => (IMG_EXT.test(p) ? `<img src="${esc(fileUrl(p))}" data-img="${esc(p)}" title="${esc(p)}" alt="">` : `<span class="u-file" data-fp="${esc(p)}" title="${esc(p)}">${ICON.doc}<span class="ell">${esc(baseOf(p))}</span></span>`)
 // Only the latest answer keeps its buttons in sight
@@ -296,15 +320,17 @@ function foldWork(e) {
   return answer
 }
 
-// While a round is on: how long, under everything else
+// While a round is on: how long, under everything else. It goes in the same moment as the answer is done, not when the news of it arrives: the page would jump twice
+let overAt = 0
 function updWorking() {
-  const on = A.status === 'running'
+  const on = A.status === 'running' && A.runStart !== overAt
   let w = $('#working')
-  if (on && !w) { w = el('', '<span class="wt sweep"></span>'); w.id = 'working'; $('#tl').after(w) }
+  if (on && !w) { const stick = nearBottom(); w = el('', '<span class="wt sweep"></span>'); w.id = 'working'; w._stick = stick; $('#tl').after(w) }
   if (!on) return void (w && w.remove())
-  const t = `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` for ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.firstElementChild
+  const you = chatWaits(A), t = you ? 'Waiting for you' : `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` for ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.firstElementChild
   if (x.textContent !== t) x.textContent = t
-  x.classList.toggle('sweep', !liveNode && !tl.querySelector('.tool.wait'))          // one light at a time
+  if (w._stick) { w._stick = false; toBottom() }
+  x.classList.toggle('sweep', !you && !liveNode && !tl.querySelector('.tool.wait'))          // one light at a time
 }
 
 // ───────── Marks and the way down ─────────
@@ -819,18 +845,21 @@ $('#attach').innerHTML = ICON.plus
 $('#attach').addEventListener('click', pickFiles)
 comp.addEventListener('mousedown', e => { if (e.target === comp || e.target.matches('.cbtns, .cbtns > .grow')) { e.preventDefault(); input.focus() } })
 
+const onRound = () => A.status === 'running' || A.status === 'paused'
+// It asked something or gave the user its browser: what they write is the answer, and goes to it at once
+const hears = () => A.status === 'running' && (!!A.hand || (A.asks || []).some(q => !q.later))
 function updSend() {
-  const empty = !input.value.trim() && !atts.length, busy = A.status === 'running' || A.status === 'paused'
+  const empty = !input.value.trim() && !atts.length, busy = onRound()
   const s = $('#send'), stop = empty && busy
   s.className = stop ? 'stop' : ''
-  s.title = stop ? 'Stop' : busy ? 'Queue it for after this round (⌘↩ sends it now)' : 'Send'
+  s.title = stop ? 'Stop' : busy && !hears() ? 'Queue it for after this round (⌘↩ sends it now)' : 'Send'
   s.disabled = empty && !busy || A.status === 'setup'
   const html = stop ? ICON.stop : ICON.send
   if (s._h !== html) { s._h = html; s.innerHTML = html }
 }
 async function send(now) {
   const text = input.value.trim()
-  if (!text && !atts.length) return
+  if (!text && !atts.length) { const q = now && onRound() && (A.queue || []).find(x => x.mine); if (q) qDo('now', q.id); return }
   if (A.status === 'setup') return toast('Still setting up the repo')
   if (text.startsWith('/') && !text.includes('\n') && runSlash(text)) return
   const full = (text || 'Take a look at these attachments.') + (atts.length ? ATT_MARK + atts.map(a => '- ' + a.path).join('\n') : '')
@@ -850,7 +879,8 @@ $('#cmeter').addEventListener('click', () => compact(''))
 
 // Slash commands
 const SLASH = [
-  ['/model', 'Switch model', arg => (arg ? setModel(arg) : toggleModelMenu(true))],
+  ['/model', 'Switch model or agent', arg => (arg ? typedModel(arg) : toggleModelMenu(true))],
+  ['/effort', 'How hard it thinks: low, medium, high, xhigh, max', arg => typedEffort(arg)],
   ['/compact', 'Summarise the conversation to free up context', arg => compact(arg)],
   ['/new', 'New session', () => act('newSession')],
   ['/stop', 'Stop', () => act('stop')],
@@ -946,59 +976,7 @@ input.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.metaKey) }
 })
 
-// Model pill
-async function setModel(m) { if (await call('setModel', ID, m)) toast(`Model: ${m ? modelName(eng(), m) : 'default'}`) }
-// A short list is a plain menu. A long one (Cursor and Antigravity report dozens) gets a search box and chips grouped by maker
-const MANY = 8
-function toggleModelMenu(open = $('#model-menu').hidden) {
-  const m = $('#model-menu'), e = eng(), many = e.models.length > MANY
-  if (e.template !== null) open = false
-  m.hidden = !open
-  if (!open) return
-  m.classList.toggle('wide', many)
-  m.style.left = 'auto'; m.style.right = Math.max(8, $('#foot').clientWidth - comp.offsetLeft - $('#model-pill').offsetLeft - $('#model-pill').offsetWidth - 8) + 'px'
-  m.innerHTML = many ? `<input type="search" id="model-q" placeholder="Search, or type a model name" spellcheck="false"><div id="model-list"></div>`
-    : `<div id="model-list"></div><input type="text" id="model-custom" placeholder="Custom model, Enter to confirm" spellcheck="false" value="${esc(e.models.includes(A.model) ? '' : A.model || '')}">`
-  fillModels('')
-  const under = m.getBoundingClientRect().left
-  if (under < 8) m.style.right = parseFloat(m.style.right) + under - 8 + 'px'          // a narrow window: pull the menu back inside it
-  if (many) { $('#model-q').focus(); $('#model-list .mvar.on, #model-list .ck')?.scrollIntoView({ block: 'nearest' }) }
-}
-function fillModels(text) {
-  const e = eng(), cur = A.model || '', el = $('#model-list')
-  if (e.models.length <= MANY) return void (el.innerHTML = [['', 'Default model'], ...e.models.map(x => [x, modelName(e, x)])].map(([v, l]) => `<button class="mi" data-m="${esc(v)}" title="${esc(v)}">${esc(l)}${cur === v ? `<span class="ck">${ICON.check}</span>` : ''}</button>`).join(''))
-  const q = text.trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = e.models.filter(x => { const t = (x + ' ' + modelName(e, x)).toLowerCase(); return words.every(w => t.includes(w)) })
-  // "Gemini 4 Neon (High)" and its siblings become one row, "Gemini 4 Neon", with Low / Medium / High to pick from
-  const fams = new Map()
-  for (const x of hit) {
-    const n = modelName(e, x), mm = n.match(/^(.*\S)\s*\(([^()]+)\)$/), f = familyOf(x)
-    if (!fams.has(f)) fams.set(f, new Map())
-    const rows = fams.get(f), base = mm ? mm[1] : n
-    rows.set(base, [...(rows.get(base) || []), { id: x, v: mm ? mm[2] : '' }])
-  }
-  const rank = v => { const k = LEVELS.indexOf(v.toLowerCase()); return k < 0 ? 99 : k }
-  const one = (v, l, t) => `<button class="mi" data-m="${esc(v)}" title="${esc(t || v)}">${esc(l)}${cur === v ? `<span class="ck">${ICON.check}</span>` : ''}</button>`
-  const row = ([base, xs]) => xs.length === 1 ? one(xs[0].id, base + (xs[0].v ? ` (${xs[0].v})` : ''))
-    : `<div class="mrow${xs.some(x => x.id === cur) ? ' on' : ''}"><span class="ell">${esc(base)}</span><div class="mvars">${xs.sort((a, b) => rank(a.v) - rank(b.v)).map(x => `<button class="mvar${cur === x.id ? ' on' : ''}" data-m="${esc(x.id)}" title="${esc(x.id)}">${esc(x.v || 'Standard')}</button>`).join('')}</div></div>`
-  el.innerHTML = (q ? '' : one('', 'Default model', "The CLI's own default") + (cur && !e.models.includes(cur) ? one(cur, cur) : ''))
-    + [...fams].map(([f, rows]) => `<div class="mfam">${f}</div>${[...rows].map(row).join('')}`).join('')
-    + (q && !hit.length ? `<div class="mfam">No match</div>${one(q, `Use "${q}"`)}` : '')
-}
-const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-$('#model-pill').addEventListener('click', e => { e.stopPropagation(); toggleModelMenu() })
-$('#model-menu').addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-m]'); if (b) { setModel(b.dataset.m); toggleModelMenu(false); input.focus() } })
-$('#model-menu').addEventListener('input', e => { if (e.target.id === 'model-q') fillModels(e.target.value) })
-$('#model-menu').addEventListener('keydown', e => {
-  if (e.key === 'Escape') { toggleModelMenu(false); return input.focus() }
-  if (e.key !== 'Enter' || e.isComposing) return
-  // Enter in the search box takes the first match
-  // ...but only once something was typed: with an empty box the first row is "Default model", and Enter would quietly reset the bee
-  const m = e.target.id === 'model-custom' ? e.target.value.trim() : e.target.id === 'model-q' && e.target.value.trim() ? $('#model-list [data-m]')?.dataset.m : null
-  if (m == null) return
-  setModel(m); toggleModelMenu(false); input.focus()
-})
-document.addEventListener('click', () => { toggleModelMenu(false); togglePermMenu(false) })
+document.addEventListener('click', () => { toggleModelMenu(false); togglePermMenu(false) })          // the model menu: picker.js
 
 $('#relay-toggle').addEventListener('click', () => act('chatRelay', '', { on: !A.chatRelay }))
 
@@ -1023,11 +1001,8 @@ function cyclePerm() {
   call('setPermission', ID, ring[(i + 1) % ring.length])
 }
 function renderFoot() {
-  const e = eng(), lead = isLead(), next = Team.downOf(S.agents, A.id).map(x => x.name).join(', ')
-  const pillText = `<span class="ell">${esc(e.label)}${e.template === null ? ` <span class="m">${esc(A.model ? modelName(e, A.model) : 'default')}</span></span>${ICON.caret}` : '</span>'}`
-  if ($('#model-pill')._h !== pillText) { $('#model-pill')._h = pillText; $('#model-pill').innerHTML = pillText }
-  $('#model-pill').disabled = e.template !== null
-  $('#model-pill').title = e.template === null ? 'Model' : ''
+  const lead = isLead(), next = Team.downOf(S.agents, A.id).map(x => x.name).join(', ')
+  drawPill()
   const cx = A.context, cb = $('#cmeter'), pct = cx && cx.used && cx.window ? Math.min(100, Math.round(cx.used / cx.window * 100)) : null
   cb.hidden = !(cx && cx.used && A.sessionId)
   if (cb._p !== pct) { cb._p = pct; cb.innerHTML = `<svg viewBox="0 0 16 16"><circle class="a" cx="8" cy="8" r="6.2"/><circle class="b" cx="8" cy="8" r="6.2" pathLength="100" stroke-dasharray="${pct || 0} 100"/></svg>` }
@@ -1045,7 +1020,8 @@ function renderFoot() {
   const mate = S.agents.find(m => m.id !== A.id && m.workspace === A.workspace && ['running', 'paused'].includes(m.status) && !Team.layerOf(S.agents, A.id).includes(m))
   const q = A.queue ? A.queue.filter(x => !x.mine).length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
   $('#hint').textContent = mate && A.status !== 'running' ? `${mate.name} is using this folder; your message will queue${q ? ` (${q})` : ''}`
-    : A.status === 'running' ? (input.value.trim() ? '↩ queues it · ⌘↩ sends it now' : 'What you send now waits for this round')
+    : hears() ? 'It waits for you: what you send reaches it right away'
+    : A.status === 'running' ? (input.value.trim() ? '↩ queues it · ⌘↩ sends it now' : (A.queue || []).some(x => x.mine) ? '⌘↩ interrupts and sends what is queued' : 'What you send now waits for this round')
     : A.status === 'paused' ? 'Paused'
     : A.status === 'setup' ? 'Setting up the repo…'
     : lead ? (A.chatRelay ? `Hands off to ${next} when done` : 'Chat only, no handoff')
@@ -1053,7 +1029,7 @@ function renderFoot() {
     : q ? `${q} queued` : ''
   updSend()
 }
-setInterval(() => { if (A && A.status === 'running' && !document.hidden) updWorking() }, 1000)
+setInterval(() => { if (A && A.status === 'running' && !document.hidden && !away()) updWorking() }, 1000)
 
 function renderAll() { renderHead(); renderApprovals(); renderCards(); renderFoot(); updWorking() }
 
@@ -1298,6 +1274,10 @@ async function restoreTerms() {
 }
 
 // ───────── Boot ─────────
+// In the main window the last chats stay loaded, and only one or two are on screen
+let stale = false
+const away = () => EMBED && !document.body.offsetWidth          // the width of the window itself stays what it was
+new ResizeObserver(() => { if (stale && !away()) { stale = false; renderAll(); if (tab === 'changes' && changesData) renderChanges() } }).observe(document.documentElement)
 async function boot() {
   if (typeof hive === 'undefined') { if (!sessionStorage.getItem('again')) { sessionStorage.setItem('again', '1'); location.reload() } return }      // the frame was reached into while it loaded: load it once more
   sessionStorage.removeItem('again')
@@ -1305,13 +1285,14 @@ async function boot() {
   addSkins(S.skins); setSkin(S.settings.skin)
   takeBees(S, S)
   A = find1(ID)
-  if (!A) { document.body.innerHTML = '<div class="note" style="padding:80px;text-align:center">This chat is gone</div>'; return }
+  if (!A) { document.documentElement.classList.add('up'); document.body.innerHTML = '<div class="note" style="padding:80px;text-align:center">This chat is gone</div>'; return }
   const TABS = ['chat', 'changes', 'files', 'media'], tab0 = new URLSearchParams(location.search).get('tab')
   if (tab0 !== 'chat' && TABS.includes(tab0)) setTab(tab0)
   const log = await hive.call('log', ID)
   if (log && log.entries && log.entries.length) addPage(log)
   else emptyChat()
   takeDraft()
+  document.documentElement.classList.add('up')
   renderAll(); renderView(); toBottom(); input.focus()
   const file0 = new URLSearchParams(location.search).get('file')
   if (diffAt && tab === 'changes' && changesData) renderChanges()
@@ -1327,9 +1308,11 @@ async function boot() {
     if (!me) return window.close()
     const was = A.status
     A = me
+    if (away()) { stale = true; return }                // kept at hand but not on screen: drawn when it comes back
     renderAll()
     if (tab === 'changes' && was !== A.status && changesData) renderChanges()
   })
+  hive.on('engines', list => { S.engines = list; drawPill(); menuNews() })
   for (const k of ['tasks', 'spaces', 'projects']) hive.on(k, v => { S[k] = v; renderAll() })
   hive.on('log-changed', id => { if (id === ID) reloadLog() })
   hive.on('entry', ({ id, entry }) => { if (id === ID) addEntry(entry, true) })
@@ -1346,7 +1329,9 @@ async function boot() {
     if (d.find) findInChat(d.find)
     if (d.file) openFromOutside(d.file)
     if (d.text) putText(d.text)
+    if (d.focus && !d.file && !d.find && tab === 'chat' && !$('#asks .ask1')) input.focus()
   })
+  if (EMBED) parent.postMessage({ hive: 'up' }, '*')
   hive.on('tab', t => setTab(TABS.includes(t) ? t : 'chat'))
   hive.on('find', q => findInChat(q))
   hive.on('file', p => openFromOutside(p))

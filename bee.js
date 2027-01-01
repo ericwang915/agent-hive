@@ -21,16 +21,28 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 // ───────── The chat, in a frame ─────────
 // The same page as a bee's own window. The last few stay loaded, so a half-written message and the place in the conversation are still there on return
 const frames = new Map()
-const FRAMES = 4
+const FRAMES = 8
+// Loaded before it is asked for, so that it is there at once. The one that goes first when there are too many
+function warmFrame(id) {
+  if (frames.has(id) || frames.size >= FRAMES - 2) return
+  const f = document.createElement('iframe'), rest = [...frames]
+  f.hidden = true; f.src = 'chat.html?' + new URLSearchParams({ id, embed: '1' })
+  $('#bee-chat').appendChild(f)
+  frames.clear(); frames.set(id, f); for (const [k, x] of rest) frames.set(k, x)
+}
+function warmFrames() {
+  const next = S.agents.map(a => beeLast[a.id] || a.id).sort((x, y) => chatAt(chatById(y)) - chatAt(chatById(x))).find(id => !frames.has(id))
+  if (next && frames.size < FRAMES - 2) { warmFrame(next); setTimeout(() => requestIdleCallback(warmFrames), 500) }
+}
 function showFrame(id, o) {
-  const box = $('#bee-chat'), say = m => f.contentWindow.postMessage({ hive: 'show', ...m }, '*')
+  const box = $('#bee-chat'), say = m => (f._up ? f.contentWindow.postMessage({ hive: 'show', ...m }, '*') : (f._say = [...(f._say || []), m]))          // one that is still loading hears it when it is up
   let f = frames.get(id)
-  if (f) { frames.delete(id); if (o.tab || o.find || o.file || o.text) say({ tab: o.tab, find: o.find, file: o.file, text: o.text, diff: o.diff }) }
+  if (f) { frames.delete(id); say({ focus: true, tab: o.tab, find: o.find, file: o.file, text: o.text, diff: o.diff }) }
   else {
     f = document.createElement('iframe')
     const q = new URLSearchParams({ id, embed: '1' })
     for (const k of ['tab', 'find', 'file', 'diff']) if (o[k]) q.set(k, o[k])
-    if (o.text) f.addEventListener('load', () => setTimeout(() => say({ text: o.text }), 400), { once: true })
+    if (o.text) say({ text: o.text })
     f.src = 'chat.html?' + q
     box.appendChild(f)
   }
@@ -70,6 +82,7 @@ window.addEventListener('message', e => {
   const d = e.data || {}, from = [...frames].find(([, f]) => e.source === f.contentWindow)
   if (!from) return
   if (d.hive === 'open' && chatById(String(d.id))) openBee(String(d.id), { text: typeof d.text === 'string' ? d.text.slice(0, 200000) : '' })
+  if (d.hive === 'up') { const f = from[1]; f._up = true; for (const m of f._say || []) f.contentWindow.postMessage({ hive: 'show', ...m }, '*'); delete f._say }
   if (d.hive === 'panel') togglePanel()
   if (d.hive === 'split') splitMenu(from[1])
   if (d.hive === 'key' && /^[kjnti1-9]$/.test(d.key)) { window.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, metaKey: true, bubbles: true })) }
