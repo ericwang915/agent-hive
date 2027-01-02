@@ -96,8 +96,10 @@ function renderHive() {
   if (view !== 'hive') return
   if (document.activeElement && document.activeElement.id === 'sq-input') return      // a squad is being renamed: leave the cards alone
   const A = S.agents, n = f => A.filter(FILTERS.find(x => x[0] === f)[2]).length
-  $('#hello').textContent = 'Hive'
-  $('#hive-sub').textContent = A.length ? [[n('running'), 'running'], [n('paused'), 'paused'], [n('error'), n('error') === 1 ? 'error' : 'errors']].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(' · ') || `${A.length} bee${A.length === 1 ? '' : 's'}, all idle` : 'No bees yet'
+  const none = !A.length, fresh = none && !S.projects.length
+  $('#v-hive').classList.toggle('first', none)
+  $('#hello').textContent = fresh ? 'Welcome to Agent Hive' : 'Hive'
+  $('#hive-sub').textContent = A.length ? [[n('running'), 'running'], [n('paused'), 'paused'], [n('error'), n('error') === 1 ? 'error' : 'errors']].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(' · ') || `${A.length} bee${A.length === 1 ? '' : 's'}, all idle` : fresh ? 'Your coding agents in one window, each with a name, a job and a memory' : 'No bees yet. Your projects are on the left'
   setHtml($('#queen-bee'), queenSvg(34, 'happy', queenBusy ? 'running' : 'idle'))
   $('#queen-when').textContent = `Daily ${S.settings.reportTime || '18:00'}`
   $('#queen-line').textContent = queenBusy ? 'Queen is writing…' : queenLine || 'None yet'
@@ -109,7 +111,8 @@ function renderHive() {
   setHtml($('#hive-view'), [['comb', 'Honeycomb'], ['cards', 'Cards']].map(([k, l]) => `<button class="${hiveView === k ? 'on' : ''}" data-act="hive-view" data-k="${k}">${l}</button>`).join(''))
   const grid = $('#grid'), cols = Math.max(1, Math.floor((grid.clientWidth + GAP) / (300 + GAP))), colW = (grid.clientWidth - (cols - 1) * GAP) / cols
   let list = A.filter(FILTERS.find(x => x[0] === filter)[2]).filter(matches), html = ''
-  grid.classList.toggle('comb', hiveView === 'comb')
+  grid.classList.toggle('comb', hiveView === 'comb' || none)
+  if (none) return setHtml(grid, welcomeHtml())
   if (hiveView === 'comb') { if (filter === 'sched' && sub !== 'all') list = list.filter(a => schedKind(a.schedule) === sub); return setHtml(grid, combHtml(list, grid.clientWidth)) }
   if (filter === 'sched') {
     if (sub !== 'all') list = list.filter(a => schedKind(a.schedule) === sub)
@@ -198,9 +201,9 @@ function combSquad(team) {
     ups.forEach((id, i) => { links += combLink(at.get(id), at.get(b.id), b.after && b.after.loop && ups.length === 1 ? '⇄' : '→', ups.length > 1 && i === ups.length - 1 ? 'merge' : '', byId(id), b) })
   }
   const busy = team.some(m => ['running', 'paused'].includes(m.status) || (m.queue && m.queue.length))
-  const shape = [team.some(m => m.after && m.after.loop) ? 'review loop' : '', layers.some(l => l.length > 1) ? `${Math.max(...layers.map(l => l.length))} in parallel${team.some(m => Team.upIds(m).length > 1) ? ', then a merge' : ''}` : ''].filter(Boolean).join(' · ') || 'relay'
+  const shape = [team.some(m => m.after && m.after.loop) ? 'review loop' : '', layers.some(l => l.length > 1) ? `${Math.max(...layers.map(l => l.length))} in parallel${team.some(m => Team.upIds(m).length > 1) ? ', then a merge' : ''}` : ''].filter(Boolean).join(' · ') || 'one after the other'
   return `<div class="hx-group" style="width:${Math.max(box.w, 236)}px"><div class="hx-gh"><button class="sq-name" data-act="squad-rename" data-id="${lead.id}" title="The squad's name: Queen and @mentions use it. Click to rename">${esc(squadNameOf(lead))}</button>
-    ${busy ? `<button class="btn sm icon ghost danger" data-act="team-stop" data-id="${lead.id}" title="Stop the squad">${ICON.stop}</button>` : ''}${team.length < S.teamMax ? `<button class="btn sm relay-add" data-act="relay" data-id="${last.length === 1 ? last[0].id : lead.id}" title="Add a bee to the end of this squad">${ICON.plus}Relay</button>` : ''}</div>
+    ${busy ? `<button class="btn sm icon ghost danger" data-act="team-stop" data-id="${lead.id}" title="Stop the squad">${ICON.stop}</button>` : ''}${team.length < S.teamMax ? `<button class="btn sm relay-add" data-act="relay" data-id="${last.length === 1 ? last[0].id : lead.id}" title="Add a bee that takes over when this squad is done">${ICON.plus}Next bee</button>` : ''}</div>
     <div class="hx-gs ell">${esc(lead.task)} · ${shape}</div><div class="hx-area" style="width:${box.w}px;height:${box.h}px">${team.map(b => combCell(b, at.get(b.id))).join('')}${links}</div></div>`
 }
 // few: a handful of bees next to squads stay two wide, so the group fits beside the last squad instead of under it
@@ -209,7 +212,7 @@ function combSolo(bees, width, withHatch, few) {
   const pos = i => { const r = Math.floor(i / cols), c = i % cols; return { x: c * (HX.W + HX.G) + (r % 2 ? HX_HALF : 0), y: r * HX_ROW } }
   const rows = Math.ceil(n / cols), w = Math.min(n, cols) * (HX.W + HX.G) - HX.G + (rows > 1 ? HX_HALF : 0), h = HX.H + (rows - 1) * HX_ROW
   const hatch = withHatch ? (() => { const p = pos(bees.length); return `<button class="hx add" style="left:${p.x}px;top:${p.y}px" data-act="hatch"><span class="hx-in"><span class="plus">+</span><span class="hx-task">New bee</span></span></button>` })() : ''
-  return `<div class="hx-group" style="width:${w}px"><div class="hx-gh"><b class="round">${bees.length ? 'On their own' : S.agents.length ? 'A new bee' : 'No bees yet'}</b></div><div class="hx-gs">${bees.length || !S.agents.length ? `${bees.length} bee${bees.length === 1 ? '' : 's'}` : 'on its own, or into a relay'}</div><div class="hx-area" style="width:${w}px;height:${h}px">${bees.map((b, i) => combCell(b, pos(i))).join('')}${hatch}</div></div>`
+  return `<div class="hx-group" style="width:${w}px"><div class="hx-gh"><b class="round">${bees.length ? 'On their own' : 'A new bee'}</b></div><div class="hx-gs">${bees.length ? `${bees.length} bee${bees.length === 1 ? '' : 's'}` : 'on its own, or after another one'}</div><div class="hx-area" style="width:${w}px;height:${h}px">${bees.map((b, i) => combCell(b, pos(i))).join('')}${hatch}</div></div>`
 }
 function combHtml(list, width) {
   const A = S.agents, done = new Set(), squads = [], solo = []
@@ -224,13 +227,13 @@ function combHtml(list, width) {
   const hatch = filter === 'all' && !query && A.length < S.max
   if (!shown.length && !hatch) return query ? '' : '<div class="guide">No bees match</div>'
   const team = sel ? Team.teamOf(A, sel.id) : []
-  const side = sel ? `<div class="hx-side">${cardHtml(sel)}${team.length > 1 ? `<div class="hx-where">${esc(squadNameOf(team[0]))} · ${squadLine(team, m => (m.id === sel.id ? `<b>${esc(m.name)}</b>` : esc(m.name)))}</div>` : ''}<div class="hx-hint">Click a cell to see it here · drag it onto another bee to follow that one (onto a second one to merge both) · double-click opens its chat</div></div>` : ''
+  const side = sel ? `<div class="hx-side">${cardHtml(sel)}${team.length > 1 ? `<div class="hx-where">${esc(squadNameOf(team[0]))} · ${squadLine(team, m => (m.id === sel.id ? `<b>${esc(m.name)}</b>` : esc(m.name)))}</div>` : ''}<div class="hx-hint">Drag a bee onto another one, and it takes over when that one is done</div></div>` : ''
   return `<div class="hx-page${narrow ? ' narrow' : ''}"><div class="hx-left">${squads.map(combSquad).join('')}${solo.length || hatch ? combSolo(solo, Math.max(HX.W * 2 + HX_HALF, leftW), hatch, squads.length > 0 && solo.length + (hatch ? 1 : 0) <= 6) : ''}</div>${side}</div>`
 }
 
 const GAP = 18          // grid gap, keep in sync with .grid in style.css
 const subline = a => [eng(a.engine).label, a.model && modelName(eng(a.engine), a.model), a.queue && a.queue.length ? `${a.queue.length} queued` : ''].filter(Boolean).join(' · ')
-const tailHtml = a => `<button class="tail" data-act="chat" data-id="${a.id}" title="Open chat">${a.tail && a.tail.length ? a.tail.map(l => `<div>${esc(l)}</div>`).join('') : '<div class="empty">No output yet</div>'}</button>`
+const tailHtml = a => `<button class="tail" data-act="chat" data-id="${a.id}" title="Open chat">${a.tail && a.tail.length ? a.tail.map(l => `<div>${esc(l)}</div>`).join('') : '<div class="empty">Nothing said yet. Click to open the chat</div>'}</button>`
 function schedMeta(a) {
   if (!scheduled(a)) return 'Manual'
   if (a.schedule.mode === 'event') return eventText(a.schedule.event, id => (byId(id) || {}).name) + (a.status === 'paused' || a.status === 'stopped' ? ' · off' : '')
@@ -277,7 +280,7 @@ function cardHtml(a) {
   <div class="path ell" title="${esc(a.workspace)}">${esc(tilde(a.workspace, S.home))}</div>
   ${g}
   <div class="card-actions">${mainBtn(a)}<span class="sp"></span>
-    ${!a.isolate && a.status !== 'setup' ? `<button class="btn sm relay-add" data-act="relay" data-id="${a.id}" title="Add a bee that picks up when this one is done: a reviewer, a tester…">${ICON.plus}Relay</button>` : ''}<button class="btn sm" data-act="chat" data-id="${a.id}">Chat →</button>${iconBtns(a)}</div>
+    ${!a.isolate && a.status !== 'setup' ? `<button class="btn sm relay-add" data-act="relay" data-id="${a.id}" title="Add a bee that takes over when this one is done: a reviewer, a tester…">${ICON.plus}Next bee</button>` : ''}<button class="btn sm" data-act="chat" data-id="${a.id}">Chat</button>${iconBtns(a)}</div>
 </div>`
 }
 
@@ -323,7 +326,7 @@ function teamHtml(team, cols, colW) {
   return `<div class="team" style="grid-column:span ${span}">
   <div class="team-head"><button class="sq-name" data-act="squad-rename" data-id="${team[0].id}" title="The squad's name: Queen and @mentions use it. Click to rename">${esc(squadNameOf(team[0]))}</button><div class="chain grow">${chain}<span class="folder">· ${esc(team[0].task)}</span></div>
     ${busy ? `<button class="btn sm danger" data-act="team-stop" data-id="${team[0].id}">${ICON.stop}Stop</button>` : ''}
-    ${team.length < S.teamMax ? `<button class="btn sm relay-add" data-act="relay" data-id="${last.length === 1 ? last[0].id : team[0].id}" title="Add a bee to the end of this squad">${ICON.plus}Relay<span class="faint">${team.length}/${S.teamMax}</span></button>` : `<span class="faint" style="font-size:12px">${team.length}/${S.teamMax}</span>`}</div>
+    ${team.length < S.teamMax ? `<button class="btn sm relay-add" data-act="relay" data-id="${last.length === 1 ? last[0].id : team[0].id}" title="Add a bee that takes over when this squad is done">${ICON.plus}Next bee<span class="faint">${team.length}/${S.teamMax}</span></button>` : `<span class="faint" style="font-size:12px">${team.length}/${S.teamMax}</span>`}</div>
   <div class="team-body${stacked ? ' stacked' : ''}${tight ? ' tight' : ''}${dag ? ' dag' : ''}" style="--cols:${n}">${layers.map(l => `<div class="layer">${l.map(m => miniHtml(m, tight)).join('')}</div>`).join('')}</div>
 </div>`
 }
@@ -356,8 +359,8 @@ function buildForm() {
     <div class="field" id="sec-relay"></div>
     ${F.git ? `<div class="field"><div class="lab">Remote Git</div><div class="ro ell sel">${esc(F.git.url)}${F.git.branch ? ' @ ' + esc(F.git.branch) : ''}</div></div>` : ''}
     <div class="field"><div class="lab">Color</div><div class="swatches" id="sec-color"></div></div>
-    <div class="field"><div class="lab">Engine</div><div class="engines" id="sec-engine"></div><div id="sec-model" style="margin-top:10px"></div></div>
-    <div class="field"><div class="lab">Prompt <span class="opt">optional, required for schedules</span></div><textarea id="f-prompt" rows="4" placeholder="What should it do">${esc(F.prompt)}</textarea></div>
+    <div class="field"><div class="lab">Runs on</div><div class="engines" id="sec-engine"></div><div id="sec-model" style="margin-top:10px"></div></div>
+    <div class="field"><div class="lab">Its job <span class="opt">what it does when you press Run, and on its schedule. May stay empty</span></div><textarea id="f-prompt" rows="4" placeholder="What should it do">${esc(F.prompt)}</textarea></div>
     <div class="two">
       <div class="field"><div class="lab">Schedule</div><div id="sec-sched"></div></div>
       <div class="field"><div class="lab">Behaviour</div><div class="beh" id="sec-beh"></div></div>
@@ -378,17 +381,17 @@ const updColor = () => { $('#sec-color').innerHTML = S.colors.map(c => `<button 
 function whenHtml(when, unsure, input, act, from) {
   const EG = ['tests failed', 'the conversion rate is below 5%', 'it found new P0 issues', 'more than 3 files changed']
   return `<div class="when"><div class="lab" style="font-size:12px;font-weight:600;margin-bottom:6px">Only when <span class="opt" style="font-weight:400;color:var(--faint)">optional · a condition on ${esc(from)}'s reply</span></div>
-    <input type="text" ${input} value="${esc(when || '')}" maxlength="500" placeholder="Leave empty to always hand off" spellcheck="false" style="width:100%">
+    <input type="text" ${input} value="${esc(when || '')}" maxlength="500" placeholder="Leave empty to take over every time" spellcheck="false" style="width:100%">
     <div class="when-eg">e.g. ${EG.map(x => `<button type="button" data-act="when-eg">${esc(x)}</button>`).join('')}</div>
     <label class="check when-more" style="margin-top:6px"${when ? '' : ' hidden'}><input type="checkbox" data-change="${act}" ${unsure === 'start' ? 'checked' : ''}><span>Start anyway if the reply does not say</span></label></div>`
 }
 const whenMore = el => { const m = el.closest('.when').querySelector('.when-more'); if (m) m.hidden = !el.value.trim() }
 function updRelay() {
   const el = $('#sec-relay'), par = Team.isParallel(S.agents, F.id)
-  if (!F.after) { el.innerHTML = F.inRelay ? '<div class="lab">Relay</div><div class="ro">Team lead</div>' : ''; return }
-  el.innerHTML = `<div class="lab">Relay</div><div class="relay-box" style="margin-top:0"><div>${F.after.ids.length > 1 ? 'Merges' : 'After'} <b>${esc(upNames(byId(F.id)).join(', '))}</b> <span class="faint">· fixed</span></div>
+  if (!F.after) { el.innerHTML = F.inRelay ? '<div class="lab">In its squad</div><div class="ro">Goes first. What it hands on goes to the bees after it</div>' : ''; return }
+  el.innerHTML = `<div class="lab">In its squad</div><div class="relay-box" style="margin-top:0"><div>${F.after.ids.length > 1 ? 'Brings together what comes from' : 'Takes over when this one is done:'} <b>${esc(upNames(byId(F.id)).join(', '))}</b></div>
     ${whenHtml(F.after.when, F.after.unsure, 'id="f-after-when"', 'f-unsure', upNames(byId(F.id)).join(', '))}
-    <div><div class="lab" style="font-size:12px;font-weight:600;margin-bottom:6px">Prompt on handoff <span class="opt" style="font-weight:400;color:var(--faint)">{from} upstream name · {reply} upstream summary</span></div><textarea id="f-after-prompt" rows="4">${esc(F.after.prompt)}</textarea></div>
+    <div><div class="lab" style="font-size:12px;font-weight:600;margin-bottom:6px">What it is told then <span class="opt" style="font-weight:400;color:var(--faint)">{from} is the name of the bee before, {reply} what it said</span></div><textarea id="f-after-prompt" rows="4">${esc(F.after.prompt)}</textarea></div>
     ${loopCheck(par)}</div>`
 }
 function loopCheck(parallel) {
@@ -532,27 +535,13 @@ const CHANGE = {
 function buildDash() {
   $('#v-dash').innerHTML = `
   <div class="page-head"><div class="grow"><h1 class="round">Dashboard</h1></div>
-    <div class="dash-ctl"><input type="date" id="d-date"> Budget $<input type="number" id="d-budget" min="0" step="1" placeholder="No limit"> Report <input type="time" id="d-time">
-    <span title="A Claude Code bee whose session is fuller than this is compacted after it answered, once its chat is quiet. With a 1M-token window the percentage counts against 200k. 0 turns it off">Compact at <input type="number" id="d-compact" min="0" max="95" step="5">%</span>
-    <label class="check" style="align-items:center" title="A session over 100k tokens that sat idle for an hour is read again in full, which costs more; it is compacted right after that round"><input type="checkbox" id="d-cold">and when idle</label>
-    <span title="Model for the daily report, Dreamer and Gardener">Chores <select id="d-chore"><option value="">Default</option><option value="haiku">haiku</option><option value="sonnet">sonnet</option><option value="opus">opus</option></select></span>
-    <button class="btn primary" data-act="queen-report" id="d-go">Generate report</button></div></div>
+    <div class="dash-ctl"><input type="date" id="d-date" title="The day shown below"><button class="btn" data-act="set-go" data-k="spend">${ICON.gear}Budget and report time</button><button class="btn primary" data-act="queen-report" id="d-go">Write the report now</button></div></div>
   <div id="dash-body"></div>`
   $('#d-date').addEventListener('change', e => { dashDate = e.target.value || dayKey(); loadDash() })
-  $('#d-budget').addEventListener('change', async e => { const r = await call('settings', { budget: +e.target.value || 0 }); if (r) { S.settings = r; renderDash() } })
-  const set = async patch => { const r = await call('settings', patch); if (r) S.settings = r }
-  $('#d-compact').addEventListener('change', e => set({ compactAt: +e.target.value || 0 }))
-  $('#d-cold').addEventListener('change', e => set({ compactCold: e.target.checked }))
-  $('#d-chore').addEventListener('change', e => set({ choreModel: e.target.value }))
-  $('#d-time').addEventListener('change', async e => { const r = await call('settings', { reportTime: e.target.value }); if (r) { S.settings = r; renderHive() } })
 }
 async function loadDash() {
   if (view !== 'dash') return
   $('#d-date').value = dashDate; $('#d-date').max = dayKey()
-  if (document.activeElement !== $('#d-budget')) $('#d-budget').value = S.settings.budget || ''
-  $('#d-time').value = S.settings.reportTime || '18:00'
-  if (document.activeElement !== $('#d-compact')) $('#d-compact').value = S.settings.compactAt || 0
-  $('#d-cold').checked = S.settings.compactCold !== false; $('#d-chore').value = S.settings.choreModel || ''
   const r = await call('stats', dashDate)
   if (r) { dashData = r; renderDash() }
 }
@@ -564,21 +553,21 @@ function renderDash() {
   const sum = k => d.agents.reduce((n, x) => n + x[k], 0), today = d.date === dayKey()
   const active = d.agents.filter(x => x.runs || x.segs.length).length, need = A.filter(a => a.status === 'error' || a.status === 'paused' || (a.approvals && a.approvals.length))
   const budget = S.settings.budget, usd = today ? Math.max(sum('usd'), S.spend.day === d.date ? S.spend.usd : 0) : sum('usd')
-  $('#d-go').disabled = queenBusy; $('#d-go').textContent = queenBusy ? 'Writing…' : 'Generate report'
+  $('#d-go').disabled = queenBusy; $('#d-go').textContent = queenBusy ? 'Writing…' : 'Write the report now'
   const kpi = (k, v, s, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`
   const now = Date.now(), pct = t => Math.max(0, Math.min(100, (t - d.start) / 864000))
   const rows = A.filter(a => st(a.id).segs.length)
   setHtml($('#dash-body'), `
   <div class="kpis">
-    ${kpi('Active', `${active} <small>/ ${A.length}</small>`, '')}
+    ${kpi('Bees at work', `${active} <small>of ${A.length}</small>`, today ? 'so far today' : 'that day')}
     ${kpi('Runtime', fmtMin(sum('ms')), `${sum('runs')} runs`)}
-    ${kpi('Spend', fmtUsd(usd), `${fmtTok(sum('tok'))} · budget ${budget ? '$' + budget : 'none'}`, budget && usd >= budget ? 'alert' : '')}
-    ${kpi('Scheduled', A.filter(scheduled).length, '')}
-    ${kpi('Needs you', need.length, need.length ? esc(need.map(a => a.name).join(', ')) : '', need.length ? 'alert' : '')}
+    ${kpi('Spend', fmtUsd(usd), `${fmtTok(sum('tok'))}${budget ? ` · limit $${budget} a day` : ''}`, budget && usd >= budget ? 'alert' : '')}
+    ${kpi('Scheduled', A.filter(scheduled).length + S.autos.filter(x => x.on).length, 'run by themselves')}
+    ${kpi('Needs you', need.length, need.length ? esc(need.map(a => a.name).join(', ')) : 'nothing right now', need.length ? 'alert' : '')}
   </div>
-  <div class="panel report"><h3 class="round">${queenSvg(26)}Report</h3>${d.report ? `<div class="md">${reportHtml(d.report)}</div>` : `<div class="mute">${queenBusy ? 'Writing…' : 'None yet'}</div>`}</div>
+  <div class="panel report"><h3 class="round">${queenSvg(26)}Report</h3>${d.report ? `<div class="md">${reportHtml(d.report)}</div>` : `<div class="mute">${queenBusy ? 'Writing…' : today ? `The Queen writes it at ${esc(S.settings.reportTime || '18:00')}: what every bee did, and what is not finished` : 'None was written that day'}</div>`}</div>
   <div class="panel"><h3 class="round">Activity</h3>${rows.length ? `<div class="tl">${rows.map(a => `<div class="who"><span class="dot" style="background:${esc(a.color)}"></span><span class="ell">${esc(a.name)}</span></div><div class="track">${st(a.id).segs.map(g => `<i style="left:${pct(g[0])}%;width:${Math.max(.15, pct(g[1]) - pct(g[0]))}%"></i>`).join('')}${today ? `<span class="now" style="left:${pct(now)}%"></span>` : ''}</div>`).join('')}
-    <div></div><div class="axis">${[0, 6, 12, 18, 24].map(h => `<span style="left:${h / 24 * 100}%">${h}:00</span>`).join('')}</div></div>` : '<div class="mute">No activity</div>'}</div>
+    <div></div><div class="axis">${[0, 6, 12, 18, 24].map(h => `<span style="left:${h / 24 * 100}%">${h}:00</span>`).join('')}</div></div>` : `<div class="mute">No bee worked ${today ? 'today yet' : 'that day'}</div>`}</div>
   <div class="panel"><h3 class="round">Bees</h3>${A.length ? `<div class="atable-wrap"><table class="atable"><thead><tr><th>Name</th><th>Task</th><th>Status</th><th>Runtime</th><th>Spend</th><th>7 days</th><th>Last message</th></tr></thead><tbody>${A.map(a => {
     const x = st(a.id), mx = Math.max(1, ...x.week)
     return `<tr data-act="chat" data-id="${a.id}"><td><div class="row">${beeOf(a, 24)}<b>${esc(a.name)}</b></div></td><td>${esc(a.task)}</td><td>${pill(a.status)}</td><td>${x.runs ? `${x.runs} run${x.runs === 1 ? '' : 's'} · ${fmtMin(x.ms)}` : '<span class="faint">—</span>'}</td><td>${x.usd ? fmtUsd(x.usd) : x.tok ? fmtTok(x.tok) : '<span class="faint">—</span>'}</td><td>${x.week.some(Boolean) ? `<span class="spark">${x.week.map(v => `<i style="height:${Math.round(v / mx * 100)}%"></i>`).join('')}</span>` : '<span class="faint">—</span>'}</td><td class="said"><div class="ell">${esc(x.last) || '<span class="faint">—</span>'}</div></td></tr>`
@@ -631,22 +620,7 @@ function renderGarden() {
   if (memEdit && ['bee', 'project'].includes(view) && $('#mem-text')) return
   if (view === 'bee') { $('#bee-body')._h = ''; const s = $('#bee-body').scrollTop; if (memEdit) $('#bee-body').innerHTML = ''; renderBee(); $('#bee-body').scrollTop = s }
   if (view === 'project') { const el = $('#v-project'); el._h = ''; if (memEdit) el.innerHTML = ''; renderProject() }
-  if (view === 'skills') {
-    const card = s => {
-      const editing = false, open = skillOpen.has(s.name)                  // editing happens in a window of its own (openSkillEditor)
-      return `<div class="skill${editing || open ? ' wide' : ''}${open ? ' open' : ''}"><div class="top">${ICON.sprout}<span class="nm ell grow">${esc(s.name)}</span><span class="faint" style="font-size:11.5px">${dayKey(new Date(s.mtime)).slice(5)}</span><button class="who${s.scope ? ' some' : ''}" data-act="skill-edit" data-n="${esc(s.name)}" title="Who gets this skill">${esc(scopeText(s))}</button>${open ? foldBtn('skill-open', `data-n="${esc(s.name)}"`) : ''}</div>
-      ${editing ? `<textarea id="skill-text" spellcheck="false">${esc(s.raw)}</textarea><div class="acts"><button class="btn sm primary" data-act="skill-save" data-n="${esc(s.name)}">Save</button><button class="btn sm" data-act="skill-cancel">Cancel</button></div>`
-    : `<div class="desc">${esc(s.description) || '<span class="faint">No description</span>'}</div>${open ? `<div class="body md">${renderMd(s.body)}</div>` : ''}
-      <div class="acts"><button class="btn sm ghost" data-act="skill-open" data-n="${esc(s.name)}">${open ? 'Hide' : 'View'}</button><button class="btn sm ghost" data-act="skill-edit" data-n="${esc(s.name)}">Edit</button>
-      <label class="check" ${s.scope ? 'hidden ' : ''}style="font-size:12.5px;align-items:center" title="Symlinks it at ~/.claude/skills/hive-${esc(s.name)}"><input type="checkbox" data-link="${esc(s.name)}" ${s.linked ? 'checked' : ''} style="margin:0">Install in Claude Code</label><span class="sp"></span>
-      <button class="btn sm icon ghost danger" data-act="skill-del" data-n="${esc(s.name)}" title="Delete">${ICON.trash}</button></div>`}</div>`
-    }
-    const fresh = false ? `<div class="skill wide"><div class="top">${ICON.sprout}<input type="text" id="skill-name" class="grow mono" placeholder="skill-name" spellcheck="false"></div>
-      <textarea id="skill-text" spellcheck="false">---\nname: \ndescription: One line on when to use it\n---\n\n## Steps\n\n1. </textarea><div class="acts"><button class="btn sm primary" data-act="skill-save" data-n="+">Save</button><button class="btn sm" data-act="skill-cancel">Cancel</button></div></div>` : ''
-    $('#v-skills').innerHTML = `<div class="page-head"><div class="grow"><h1 class="round">Skills</h1></div>
-      <button class="btn" data-act="open-garden" data-k="skills">${ICON.folder}Folder</button><button class="btn primary" data-act="skill-new">${ICON.plus}New</button></div>
-      ${nightHtml('gardener')}<div class="sgrid">${fresh}${[...G.skills].sort((x, y) => !!x.scope - !!y.scope).map(card).join('')}</div>${G.skills.length || fresh ? '' : '<div class="guide">No skills yet</div>'}${setupHtml()}`
-  }
+  if (view === 'skills') { const el = $('#v-skills'), top = el.scrollTop; el.innerHTML = skillsPage(); el.scrollTop = top }
   if (view === 'memory') renderMemory()
 }
 // The Memory page: whose memory on the left, everything in it on the right, one line for each thing
@@ -760,7 +734,7 @@ function reportHtml(md) {
 }
 // ───────── Files page ─────────
 // What the bees produced: files they wrote or named, and links they gave. Newest first, by bee and by kind
-const OUT = { items: null, shown: [], type: 'main', bee: '', q: '' }
+const OUT = { items: null, shown: [], type: 'main', picked: false, bee: '', q: '' }
 const OUT_TYPES = [['main', 'Documents & links', x => x.type !== 'code'], ['doc', 'Documents', x => x.type === 'doc'], ['image', 'Images', x => x.type === 'image' || x.type === 'media'], ['link', 'Links', x => x.kind === 'link'], ['code', 'Code', x => x.type === 'code'], ['all', 'All', () => true]]
 async function loadOutputs() {
   const r = await hive.call('outputs')
@@ -784,6 +758,8 @@ function renderOutputs() {
   const beeOfItem = x => byId(x.bee), q = OUT.q
   const text = x => { const b = beeOfItem(x) || {}; return [x.name, x.dir, x.url, x.label, x.site, b.name, b.task].join(' ').toLowerCase() }
   const inQ = all.filter(x => !q || text(x).includes(q)), inBee = inQ.filter(x => !OUT.bee || x.bee === OUT.bee)
+  const has = k => inBee.some(x => (x.kind === 'link' ? ['main', 'link', 'all'].includes(k) : OUT_TYPES.find(t => t[0] === k)[2](x)))
+  if (!OUT.picked && inBee.length) OUT.type = has('main') ? 'main' : 'all'          // until a kind is picked, one that has something
   const pick = OUT_TYPES.find(t => t[0] === OUT.type) || OUT_TYPES[0]
   OUT.shown = inBee.filter(x => (x.kind === 'link' ? ['main', 'link', 'all'].includes(pick[0]) : pick[2](x)))
   $('#out-sub').textContent = all.length ? `${all.filter(x => x.kind === 'file').length} files and ${all.filter(x => x.kind === 'link').length} links from ${new Set(all.map(x => x.bee)).size} bee${new Set(all.map(x => x.bee)).size === 1 ? '' : 's'}` : ''
@@ -791,7 +767,7 @@ function renderOutputs() {
   const counts = new Map()
   for (const x of inQ) counts.set(x.bee, (counts.get(x.bee) || 0) + 1)
   setHtml($('#out-bees'), [...counts].map(([id, n]) => [byId(id), n]).filter(([a]) => a).sort((x, y) => y[1] - x[1]).map(([a, n]) => `<button class="chip${OUT.bee === a.id ? ' on' : ''}" data-act="out-bee" data-id="${a.id}" title="${esc(a.task)}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}<span class="n">${n}</span></button>`).join(''))
-  if (!OUT.shown.length) return setHtml($('#out-list'), `<div class="guide">${all.length ? 'Nothing matches' : 'Nothing yet. Files a bee writes or names in a reply, and links it gives, show up here.'}</div>`)
+  if (!OUT.shown.length) return setHtml($('#out-list'), `<div class="guide">${all.length ? inBee.length ? `No ${pick[1].toLowerCase()} here. <button class="lnk" data-act="out-type" data-k="all">Show all ${inBee.length}</button>` : 'Nothing matches' : 'Nothing yet. Files a bee writes or names in a reply, and links it gives, show up here.'}</div>`)
   let day = '', html = ''
   OUT.shown.slice(0, 400).forEach((x, i) => {
     const d = dayLabel(x.t), b = beeOfItem(x) || { name: 'Gone', color: '#ccc', task: '' }
@@ -814,7 +790,7 @@ let FOUND = { q: '', items: [], busy: false }, foundSeq = 0, foundTimer = null
 const markSnip = h => (h ? `${esc(h.text.slice(0, h.at))}<b>${esc(h.text.slice(h.at, h.at + h.len))}</b>${esc(h.text.slice(h.at + h.len))}` : '')
 const dotOf = c => `<span class="dot" style="background:${esc(c || '#ccc')}"></span>`
 function foundItems(r) {
-  const reveal = (v, sel) => { show(v); setTimeout(() => { const el = document.querySelector(sel); if (el) { const c = el.closest('.skill, .mem'); c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600) } }, 350) }
+  const reveal = (v, sel) => { show(v); setTimeout(() => { const el = document.querySelector(sel); if (el) { const c = el.closest('.au, .mem'); c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600) } }, 350) }
   return [
     ...r.skills.map(s => ({ group: 'Skills', icon: ICON.sprout, label: s.name, snip: s.hit ? markSnip(s.hit) : esc(s.description), run: () => { skillOpen.add(s.name); reveal('skills', `[data-act="skill-open"][data-n="${CSS.escape(s.name)}"]`) } })),
     ...r.memory.map(m => ({ group: 'Memory', icon: m.key === 'hive' ? ICON.hive : dotOf(m.color), label: m.title, snip: markSnip(m.hit), run: () => { if (PROJECT_KEY.test(m.key)) return openProject(m.key); memAt = m.key; memQ = ''; if ($('#mem-q')) $('#mem-q').value = ''; show('memory') } })),
@@ -860,8 +836,9 @@ function palAll() {
     { label: 'New group', icon: ICON.plus, run: () => openGroup() }, { label: 'Open a folder as a project', icon: ICON.folder, run: () => ACT['project-folder']() }, { label: 'Clone a project from Git', icon: ICON.cloudDown, run: () => askClone() },
     ...(S.projects || []).map(p => ({ label: `Project: ${p.name}`, icon: ICON.folder, st: tilde(p.path, S.home), run: () => openProject(p.id) })),
     ...R.rooms.filter(r => !queens(r)).map(r => ({ label: `Group: ${r.name}`, icon: ICON.chat, st: r.queen ? 'Queen leads' : 'No Queen', run: () => openRoom(r.id, true) })),
+    ...SETS.map(([k, label, icon]) => ({ label: `Settings: ${label}`, icon: ICON[icon], run: () => { setTab = k; show('settings') } })),
     { label: 'Themes', icon: ICON.palette, st: THEME.now().name, kbd: '⌘K ⌘T', run: () => togglePal(true, true) },
-    { label: 'Generate daily report', icon: ICON.crown, run: () => { dashDate = dayKey(); show('dash'); ACT['queen-report']() } },
+    { label: 'Write the daily report now', icon: ICON.crown, run: () => { dashDate = dayKey(); show('dash'); ACT['queen-report']() } },
     { label: 'Run Gardener now', icon: ICON.sprout, run: () => { show('skills'); call('nightNow', 'gardener') } },
     { label: 'Run Dreamer now', icon: ICON.moon, run: () => { show('memory'); call('nightNow', 'dreamer') } },
     ...S.agents.map((a, i) => ({ label: a.name, icon: `<span class="dot" style="background:${esc(a.color)}"></span>`, st: STATUS[statusOf(a)], kbd: i < 9 ? '⌘' + (i + 1) : '', run: () => openLast(a.id) })),
@@ -916,7 +893,7 @@ const ACT = {
   palette: () => togglePal(true),
   'room-main': el => openRoom(el.dataset.id, true),
   'room-wide': () => { R.wide = !R.wide; layRoom() },
-  'copy-install': async () => { try { await navigator.clipboard.writeText(eng('claude').install); toast('Copied') } catch { toast('Could not copy', 'err') } },
+  'copy-install': async el => { try { await navigator.clipboard.writeText(eng(el.dataset.id || 'claude').install); toast('Copied') } catch { toast('Could not copy', 'err') } },
   recheck: async () => { const list = await call('recheck'); if (!list) return; S.engines = list; const got = list.find(x => x.installed && !x.custom); toast(got ? `${got.label} found` : 'Still not found. Open a new Terminal window and check that the command runs there', got ? '' : 'err'); if (got && F && F.mode === 'create') { F.engine = got.id; drawNew() } },
   view: el => show(el.dataset.view),
   filter: el => { filter = el.dataset.f; renderHive() },
@@ -945,14 +922,16 @@ const ACT = {
   delete: el => {
     const a = byId(el.dataset.id)
     if (!a) return
-    const extra = a.isolate && a.worktree ? `\nIts worktree is removed; the branch is kept.${a.changes && a.changes.files ? '\n\nIt has changes that were never committed. They are LOST.' : ' Changes that were never committed are lost.'}` : Team.inTeam(S.agents, a.id) ? '\nIts relay team is relinked or disbanded.' : ''
+    const extra = a.isolate && a.worktree ? `\nIts worktree is removed; the branch is kept.${a.changes && a.changes.files ? '\n\nIt has changes that were never committed. They are LOST.' : ' Changes that were never committed are lost.'}` : Team.inTeam(S.agents, a.id) ? '\nThe bees after it follow the one before it, or work on their own.' : ''
     if (confirm(`Delete ${a.name}? Its chat history is deleted; the folder is untouched.${extra}`)) act(a.id, 'delete')
   },
   'team-stop': el => {
     const team = Team.teamOf(S.agents, el.dataset.id)
-    if (!confirm('Stop this team?')) return
+    if (!confirm('Stop every bee of this squad?')) return
     for (const m of team) act(m.id, ['running', 'paused'].includes(m.status) ? 'stop' : 'unqueue')
   },
+  'cli-site': el => call('openLink', eng(el.dataset.id).url),
+  'bee-tpls': () => openNew({ templates: true }),
   'view-report': () => { dashDate = dayKey(); show('dash') },
   'queen-report': () => { queenBusy = true; renderDash(); call('queenReport', dashDate) },
   // Form
@@ -979,7 +958,6 @@ const ACT = {
     const name = el.dataset.n === '+' ? $('#skill-name').value.trim() : el.dataset.n
     if (await call('saveSkill', name, $('#skill-text').value, readScope(), el.dataset.n === '+')) { dropText('skill:' + el.dataset.n); $('#editor').close(); toast('Saved'); loadGarden() }
   },
-  'skill-del': async el => { if (confirm(`Delete ${el.dataset.n}?`) && await call('deleteSkill', el.dataset.n)) loadGarden() },
   'mem-ev': el => { const k = el.dataset.k + ':' + el.dataset.o; memEv = memEv === k ? '' : k; renderGarden() },
   'mem-fact': el => openBee(el.dataset.b, { find: el.dataset.q }),
   'mem-wrong': async el => { if (!confirm('Take this off the page? It is kept under Replaced, and Dreamer will not bring it back.')) return; if (await call('memWrong', el.dataset.k, el.dataset.o)) { memEv = ''; await loadGarden() } },
@@ -1022,7 +1000,7 @@ const ACT = {
   'queen-more': (el, e) => roomMenu(e, queenRoom().id),
   'hive-view': el => { hiveView = el.dataset.k; try { localStorage.setItem('hive-view', hiveView) } catch {} $('#grid')._h = ''; renderHive() },
   'comb-pick': el => { combSel = el.dataset.id; renderHive() },
-  'out-type': el => { OUT.type = el.dataset.k; renderOutputs() },
+  'out-type': el => { OUT.type = el.dataset.k; OUT.picked = true; renderOutputs() },
   'out-bee': el => { OUT.bee = OUT.bee === el.dataset.id ? '' : el.dataset.id; renderOutputs() },
   'out-refresh': () => loadOutputs(),
   'out-open': el => { const x = OUT.shown[+el.dataset.i]; if (x) x.kind === 'link' ? call('openLink', x.url) : call('openOutput', x.bee, x.abs, 'open') },
@@ -1032,6 +1010,8 @@ const ACT = {
   'squad-rename': el => renameSquad(el),
   found: el => foundRun(+el.dataset.i),
   prefs: () => show('settings'),
+  'set-tab': el => { setTab = el.dataset.k; renderSettings(); $('#main').scrollTop = 0 },
+  'set-go': el => { setTab = el.dataset.k; show('settings') },
   skin: el => pickSkin(el.dataset.id),
   theme: el => pickTheme(el.dataset.id),
   'theme-mode': async el => { const r = await call('settings', { themeMode: el.dataset.id }); if (r) S.settings = r },
@@ -1089,7 +1069,6 @@ document.addEventListener('change', async e => {
   const t = e.target
   if (F && t.dataset.change && CHANGE[t.dataset.change]) return CHANGE[t.dataset.change](t)
   if (t.dataset.night) { const r = await call('settings', { night: t.dataset.night, time: t.value }); if (r) { S.settings = r; if (G) G.night = r.night; toast('Saved') } }
-  if (t.dataset.link) { if (!(await call('linkSkill', t.dataset.link, t.checked))) t.checked = !t.checked; else toast(t.checked ? 'Installed in Claude Code' : 'Removed') }
   if (t.id === 'mem-inject') { const r = await call('settings', { memoryInject: t.checked }); if (r) { S.settings = r; if (G) G.memoryInject = r.memoryInject } }
 })
 $('#hatch-form').addEventListener('submit', e => { e.preventDefault(); if (F) ({ auto: submitAuto, create: submitNew, edit: submitForm })[F.mode]() })
@@ -1163,6 +1142,9 @@ async function pickTheme(id) { const o = await call('themePick', id); if (o) S.s
 const PREVIEW = { bee: [1, 4, 0, 3], maid: [0, 12, 3, 11], butler: [0, 9, 7, 3], witch: [0, 19, 5, 6], wizard: [0, 5, 16, 3], cat: [0, 3, 18, 22],
   dog: [0, 1, 6, 3], animal: [0, 2, 3, 4], sea: [0, 2, 10, 8], robot: [1, 3, 4, 7] }          // the faces on the card of a skin
 const beeAs = (id, ...a) => { const k = SKIN; SKIN = id; try { return beeSvg(...a) } finally { SKIN = k } }
+// One part at a time, picked down the side
+const SETS = [['look', 'Look', 'palette'], ['chars', 'Characters', 'smile'], ['chats', 'Chats', 'chat'], ['spend', 'Report and spending', 'chart'], ['wiki', 'Wiki', 'book'], ['notes', 'Notifications', 'bell'], ['update', 'Updates', 'refresh']]
+let setTab = 'look'
 function renderSettings() {
   if (view !== 'settings') return
   const u = S.update, st = S.settings, busy = u && u.state !== 'available', c = S.colors.length ? S.colors : SKIN_COLORS
@@ -1172,38 +1154,40 @@ function renderSettings() {
     <div class="skin-nm"><b class="round">${esc(k.name)}</b>${FACES[id] ? `<small title="${FACES[id].length} different characters">${FACES[id].length}</small>` : ''}</div><div class="sub">${esc(k.about)}</div>${SKIN === id ? tick('In use') : ''}</button>`
   const row = (label, sub, ctl) => `<div class="set-row"><div class="grow"><b>${label}</b><div class="sub">${sub}</div></div>${ctl}</div>`
   const chk = (key, on, label, sub, dis) => `<label class="set-row"><div class="grow"><b>${label}</b><div class="sub">${sub}</div></div><input type="checkbox" class="sw" data-pref="${key}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}></label>`
+  const pane = {
+    look: () => `<div class="set-sec"><h3 class="round">Theme</h3><div class="sub">The colours of the whole app, with the chats and the terminal. ⌘K ⌘T lists them too, and shows each one as you move through the list.</div>
+      ${row('Light or dark', 'With the Mac, the theme changes when the Mac does.', `<div class="seg">${[['system', 'With the Mac'], ['light', 'Light'], ['dark', 'Dark']].map(([m, l]) => `<button data-act="theme-mode" data-id="${m}" class="${THEME.look().mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
+      ${row('Size of everything', 'Text, bees and buttons, in every window. ⌘+ and ⌘− do the same.', `<div class="seg"><button data-act="ui-scale" data-d="-1" title="Smaller">−</button><button data-act="ui-scale" data-d="0" title="Back to normal">${Math.round((st.uiScale || 1.1) * 100)}%</button><button data-act="ui-scale" data-d="1" title="Larger">+</button></div>`)}
+      ${[['light', 'Light themes'], ['dark', 'Dark themes']].map(([side, l]) => `<h4>${l}</h4><div class="themes">${THEME.LIST.filter(t => t.dark === (side === 'dark')).map(t => themeTile(t, side)).join('')}</div>`).join('')}</div>`,
+    chars: () => `<div class="set-sec"><h3 class="round">Characters</h3><div class="sub">Who the bees are drawn as, everywhere in the app. Every bee is a character of its own; right-click one to give it another look.</div>
+      <div class="skins">${Object.entries(SKINS).map(skin).join('')}</div>
+      ${storeHtml()}</div>`,
+    chats: () => `<div class="set-sec"><h3 class="round">Writing and reading</h3>
+      ${chk('enterLine', st.enterLine, 'Enter starts a new line', '⌘↩ sends the message, in chats and in groups. Off: ↩ sends it, and ⇧↩ starts a new line.')}
+      ${chk('wrapCode', st.wrapCode, 'Wrap long lines of code', 'Off: a long line in a code block is scrolled sideways.')}
+      ${chk('quitAsk', st.quitAsk !== false, 'Ask before quitting while bees work', 'They stop when the app quits, and go on when it is open again.')}</div>
+      <div class="set-sec"><h3 class="round">Long chats</h3><div class="sub">Everything a chat holds is read again with each message, so a full one is slower and costs more.</div>
+      ${row('Shorten a chat when it is this full', 'Once a Claude Code bee is over this share of what its model can hold, the chat is summed up after it answered (Claude Code calls this compacting). With a 1M-token model the share counts against 200k. 0 turns it off.', `<span class="set-unit"><input type="number" data-set="compactAt" min="0" max="95" step="5" value="${st.compactAt || 0}">%</span>`)}
+      ${chk('compactCold', st.compactCold !== false, 'Also after a long pause', 'A chat over 100k tokens that sat idle for an hour is read again in full, which costs more. It is summed up right after that, so it happens once.')}
+      ${chk('limitGo', st.limitGo !== false, 'Go on after a usage limit', 'When a CLI says its limit is used up, the bee waits and picks up by itself once it is over.')}</div>`,
+    spend: () => `<div class="set-sec"><h3 class="round">Report and spending</h3>
+      ${row('Daily report', 'The Queen writes up the day at this time.', `<input type="time" data-set="reportTime" value="${esc(st.reportTime || '18:00')}">`)}
+      ${row('Daily limit', 'Bees stop starting new rounds once the day has cost this much. Empty means no limit.', `<span class="set-unit">$<input type="number" data-set="budget" min="0" step="1" placeholder="No limit" value="${st.budget || ''}"></span>`)}
+      ${row('Model for the Court', 'The daily report, the Dreamer and the Gardener use this one. A smaller model does the job and costs less.', `<select data-set="choreModel">${[['', 'Default'], ['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']].map(([v, l]) => `<option value="${v}"${(st.choreModel || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}</div>`,
+    wiki: () => `<div class="set-sec"><h3 class="round">Wiki</h3>${row('Search by meaning', ...senseRow())}</div>`,
+    notes: () => `<div class="set-sec"><h3 class="round">Notifications</h3><div class="sub">Only while you are looking at something else. Everything also stands under Activity.</div>
+      ${chk('notifyDone', st.notifyDone !== false, 'A bee is done', 'With the first lines of what it said.')}
+      ${chk('notifyAsk', st.notifyAsk !== false, 'A bee needs you', 'It asks a question or wants your OK for something.')}
+      ${chk('notifyError', st.notifyError !== false, 'Something went wrong', 'A round failed, or a usage limit was reached.')}</div>`,
+    update: () => `<div class="set-sec"><h3 class="round">Updates</h3>
+      ${row(`Agent Hive ${esc(S.version || '')}`, `<span class="${u ? 'new' : ''}">${status}</span>`, u ? `<button class="btn primary" data-act="upgrade"${busy ? ' disabled' : ''}>${S.canSwap ? 'Upgrade now' : 'Open download page'}</button>` : `<button class="btn" data-act="prefs-check">Check now</button>`)}
+      ${chk('autoUpdate', st.autoUpdate, 'Install new versions automatically', S.canSwap ? 'Downloads the release, checks that it is signed by the same developer and restarts, once no bee is working.' : 'Not available for this copy: it cannot replace itself. Use the download page.', !S.canSwap)}
+      ${chk('updateNotify', st.updateNotify !== false, 'Tell me when a new version is out', 'A notification, once per version. The Upgrade button in the sidebar appears either way.')}</div>`,
+  }
+  if (!pane[setTab]) setTab = 'look'
   setHtml($('#v-settings'), `
   <div class="page-head"><div class="grow"><h1 class="round">Settings</h1></div></div>
-  <div class="set-sec"><h3 class="round">Theme</h3><div class="sub">The colours of the whole app, with the chats and the terminal. ⌘K ⌘T lists them too, and shows each one as you move through the list.</div>
-    ${row('Light or dark', 'With the Mac, the theme changes when the Mac does.', `<div class="seg">${[['system', 'With the Mac'], ['light', 'Light'], ['dark', 'Dark']].map(([m, l]) => `<button data-act="theme-mode" data-id="${m}" class="${THEME.look().mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
-    ${[['light', 'Light themes'], ['dark', 'Dark themes']].map(([side, l]) => `<h4>${l}</h4><div class="themes">${THEME.LIST.filter(t => t.dark === (side === 'dark')).map(t => themeTile(t, side)).join('')}</div>`).join('')}</div>
-  <div class="set-sec"><h3 class="round">Characters</h3><div class="sub">Who the bees are drawn as, everywhere in the app. Every bee is a character of its own; right-click one to give it another look.</div>
-    <div class="skins">${Object.entries(SKINS).map(skin).join('')}</div>
-    ${storeHtml()}</div>
-  <div class="set-sec"><h3 class="round">Size</h3>
-    ${row('Size of everything', 'Text, bees and buttons, in every window. ⌘+ and ⌘− do the same.', `<div class="seg"><button data-act="ui-scale" data-d="-1" title="Smaller">−</button><button data-act="ui-scale" data-d="0" title="Back to normal">${Math.round((st.uiScale || 1.1) * 100)}%</button><button data-act="ui-scale" data-d="1" title="Larger">+</button></div>`)}</div>
-  <div class="set-sec"><h3 class="round">Chats</h3>
-    ${chk('enterLine', st.enterLine, 'Enter starts a new line', '⌘↩ sends the message, in chats and in groups. Off: ↩ sends it, and ⇧↩ starts a new line.')}
-    ${chk('wrapCode', st.wrapCode, 'Wrap long lines of code', 'Off: a long line in a code block is scrolled sideways.')}
-    ${chk('quitAsk', st.quitAsk !== false, 'Ask before quitting while bees work', 'They stop when the app quits, and go on when it is open again.')}</div>
-  <div class="set-sec"><h3 class="round">Daily report and spending</h3>
-    ${row('Daily report', 'The Queen writes up the day at this time.', `<input type="time" data-set="reportTime" value="${esc(st.reportTime || '18:00')}">`)}
-    ${row('Daily budget', 'Bees stop starting new rounds once the day has cost this much. Empty means no limit.', `<span class="set-unit">$<input type="number" data-set="budget" min="0" step="1" placeholder="No limit" value="${st.budget || ''}"></span>`)}</div>
-  <div class="set-sec"><h3 class="round">Sessions</h3>
-    ${row('Compact a session when it is this full', 'Once a Claude Code bee is over this share of its context window, it is compacted after it answered and its chat is quiet. With a 1M-token window the share counts against 200k. 0 turns it off.', `<span class="set-unit"><input type="number" data-set="compactAt" min="0" max="95" step="5" value="${st.compactAt || 0}">%</span>`)}
-    ${chk('compactCold', st.compactCold !== false, 'Also compact after a long pause', 'A session over 100k tokens that sat idle for an hour is read again in full, which costs more. It is compacted right after that round, so it happens once.')}
-    ${chk('limitGo', st.limitGo !== false, 'Go on after a usage limit', 'When a CLI says its limit is used up, the bee waits and picks up by itself once it is over.')}
-    ${row('Model for chores', 'The daily report, the Dreamer and the Gardener use this model.', `<select data-set="choreModel">${[['', 'Default'], ['haiku', 'haiku'], ['sonnet', 'sonnet'], ['opus', 'opus']].map(([v, l]) => `<option value="${v}"${(st.choreModel || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}</div>
-  <div class="set-sec"><h3 class="round">Wiki</h3>
-    ${row('Search by meaning', ...senseRow())}</div>
-  <div class="set-sec"><h3 class="round">Notifications</h3><div class="sub">Only while you are looking at something else. Everything also stands under Activity.</div>
-    ${chk('notifyDone', st.notifyDone !== false, 'A bee is done', 'With the first lines of what it said.')}
-    ${chk('notifyAsk', st.notifyAsk !== false, 'A bee needs you', 'It asks a question or wants your OK for something.')}
-    ${chk('notifyError', st.notifyError !== false, 'Something went wrong', 'A round failed, or a usage limit was reached.')}</div>
-  <div class="set-sec"><h3 class="round">Updates</h3>
-    ${row(`Agent Hive ${esc(S.version || '')}`, `<span class="${u ? 'new' : ''}">${status}</span>`, u ? `<button class="btn primary" data-act="upgrade"${busy ? ' disabled' : ''}>${S.canSwap ? 'Upgrade now' : 'Open download page'}</button>` : `<button class="btn" data-act="prefs-check">Check now</button>`)}
-    ${chk('autoUpdate', st.autoUpdate, 'Install new versions automatically', S.canSwap ? 'Downloads the release, checks that it is signed by the same developer and restarts, once no bee is working.' : 'Not available for this copy: it cannot replace itself. Use the download page.', !S.canSwap)}
-    ${chk('updateNotify', st.updateNotify !== false, 'Tell me when a new version is out', 'A notification, once per version. The Upgrade button in the sidebar appears either way.')}</div>`)
+  <div class="set-two"><nav class="set-nav">${SETS.map(([k, l, icon]) => `<button class="wk-w${k === setTab ? ' on' : ''}" data-act="set-tab" data-k="${k}"${k === setTab ? ' aria-current="page"' : ''}>${ICON[icon]}<span class="grow ell">${l}</span>${k === 'update' && u ? '<i class="dot"></i>' : ''}</button>`).join('')}</nav><div class="set-pane">${pane[setTab]()}</div></div>`)
 }
 // More skins: nothing is fetched until the list is opened, and a skin is downloaded only on Install
 const STORE = { list: null, busy: '', loading: false }
@@ -1485,8 +1469,8 @@ function beeMenu(e, id) {
     (a.status === 'paused' || (['stopped', 'error', 'sleeping'].includes(a.status) && a.lastRunAt)) && { label: 'Resume', icon: ICON.resume, run: () => ACT.continue(el) },
     ['running', 'paused', 'setup'].includes(a.status) && { label: 'Stop', icon: ICON.stop, run: () => ACT.stop(el) },
     { label: 'New automation…', icon: ICON.calendar, run: () => openAuto({ bee: id }) },
-    !a.isolate && Team.teamOf(S.agents, id).length < S.teamMax && { label: 'Add relay bee…', icon: ICON.link, run: () => ACT.relay(el, e) },
-    squad && { label: 'Leave the relay', icon: ICON.branch, run: async () => { if (await call('leaveRelay', id)) toast(`${a.name} works on its own now`) } }, '-',
+    !a.isolate && Team.teamOf(S.agents, id).length < S.teamMax && { label: 'Add a bee after this one…', icon: ICON.link, run: () => ACT.relay(el, e) },
+    squad && { label: 'Leave the squad', icon: ICON.branch, run: async () => { if (await call('leaveRelay', id)) toast(`${a.name} works on its own now`) } }, '-',
     { label: 'View changes', icon: ICON.pr, run: () => openBee(id, { tab: 'changes' }) },
     { label: 'Copy path', icon: ICON.copy, run: async () => { try { await navigator.clipboard.writeText(a.workspace); toast('Copied') } catch { toast('Could not copy', 'err') } } },
     { label: 'Show in Finder', icon: ICON.finder, run: () => call('reveal', id) },
@@ -1533,7 +1517,7 @@ function joinWhy(b, u) {
   if (also && Team.alsoWhy(S.agents, b, u)) return Team.alsoWhy(S.agents, b, u)          // same squad: b takes u as one more bee to wait for
   if (!also && Team.upIds(b).length) return `${b.name} already follows ${Team.upIds(b).map(byId).filter(Boolean).map(x => x.name).join(' and ') || 'another bee'}. Remove that link first`
   if (!also && team.length + sq.length > S.teamMax) return `A squad has at most ${S.teamMax} bees`
-  if ([...team, ...sq].some(m => m.isolate)) return 'Own-branch bees cannot be in a relay'
+  if ([...team, ...sq].some(m => m.isolate)) return 'A bee with a branch of its own cannot be in a squad'
   if ([...team, ...sq].some(m => m.status === 'setup')) return 'The repo is still setting up'
   if ([...team, ...sq].some(m => ['running', 'paused'].includes(m.status))) return 'Not while one of them is at work'
   return ''
@@ -1578,7 +1562,7 @@ async function bootRoom() {
   hive.on('show-settings', () => show('settings'))
   hive.on('skin', id => applySkin(id)); hive.on('settings', st => { S.settings = st; renderSettings() })
   hive.on('skins', o => skinsNow(o))
-  hive.on('engines', list => { S.engines = list })
+  hive.on('engines', list => { S.engines = list; if (!S.agents.length) renderHive() })
   renderUpdate()
   hive.on('room-entry', addRoomEntry)
   hive.on('entry', ({ id, entry }) => addStep(id, entry))

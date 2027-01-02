@@ -108,8 +108,8 @@ const COURT = {
     can: [['moon', 'Every night it reads the new chats and keeps what will still matter weeks from now'], ['search', 'Ask what the hive remembers, and where a line comes from'], ['edit', 'Have it remember, correct or forget something, for one bee or for all of them']],
     ask: ['What do you remember about me?', 'Which memories are out of date, or say the same thing twice?', 'Remember for every bee: '], hint: 'Ask what the hive remembers, or say what it should remember' },
   gardener: { job: 'Looks after the skills', what: n => `${n} looks after the skills: written steps for work that comes up again, which the bees start with.`,
-    can: [['moon', 'Every night it reads the new chats and writes down the steps that worked'], ['search', 'Ask which skills there are, and which bees get them'], ['edit', 'Have it write, change or remove one, or turn what a bee just did into a skill']],
-    ask: ['Which skills are there, and who gets them?', 'Look at the latest chats: is there a skill worth writing?', 'Write a skill for: '], hint: 'Ask about the skills, or say what should be written down' },
+    can: [['moon', 'Every night it reads the new chats, writes down the steps that worked, and says which skills could go'], ['search', 'Ask which skills there are, who gets them and how often they are opened'], ['edit', 'Have it write, change or put one away, or turn what a bee just did into a skill']],
+    ask: ['Which skills are there, and which does nobody use?', 'Look at the latest chats: is there a skill worth writing?', 'Write a skill for: '], hint: 'Ask about the skills, or say what should be written down' },
   keeper: { job: 'Looks after the wikis', what: n => `${n} looks after the wikis: what is known about a subject, with its sources.`,
     can: [['link', 'Give it a link, a file or a text, and it works that into the pages'], ['search', 'Ask anything the wikis cover. It answers from the pages and names them'], ['edit', 'Tell it what is wrong on a page, or have it check a whole wiki']],
     ask: ['What is in the wikis?', 'Check the wikis for things that contradict each other', 'Keep this in the wiki: '], hint: 'Ask the wikis, or hand over something to keep' },
@@ -226,7 +226,7 @@ const beeFace = (a, size = 28, mood = 'happy', anim = '') => a.plain ? `<span cl
 function rankChip(a) {
   if (a.staff) return ''          // ranks are for the user's own bees
   const r = rankOf(a.xp)
-  return `<span class="rank" style="--rc:${r.c}" title="${r.name} · ${r.xp} round${r.xp === 1 ? '' : 's'} finished${r.next ? ` · ${r.need} more to ${r.next}` : ''}"><i></i>${r.name}</span>`
+  return `<span class="rank" style="--rc:${r.c}" title="Rank ${r.name}: ${r.xp} round${r.xp === 1 ? '' : 's'} of work finished${r.next ? `, ${r.need} more to ${r.next}` : ', the highest there is'}"><i></i>${r.name}</span>`
 }
 
 const ic = (d, extra = '') => `<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`
@@ -297,6 +297,7 @@ const ICON = {
   right: lu('<path d="M5 12h14M12 5l7 7-7 7"/>'),
   next: lu('<path d="m9 6 6 6-6 6"/>'),
   down: lu('<path d="M12 5v14M19 12l-7 7-7-7"/>'),
+  archive: lu('<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>'),
   users: lu('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>'),
   sliders: lu('<path d="M4 6h16M7 12h10M10 18h4"/>'),
   fork: lu('<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>'),

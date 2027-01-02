@@ -132,6 +132,7 @@ Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl)
 
 - **Tell a bee once.** A lasting preference is saved in the same round, with an Undo beside it.
 - **Overnight**, **Dreamer** turns the day's chats into memory and **Gardener** turns steps that worked into skills. Each line shows what it rests on, and you can take it off.
+- **Skills that earn their place.** The Skills page shows how often each one was opened. Gardener names the ones nobody uses, the ones that are there twice and the ones that are out of date. You decide, and what you put away can be brought back.
 - **Talk to them too.** Ask Dreamer what the hive knows about you, or to forget something. Ask Gardener to write down what a bee just did. They are in the **Court** at the top of the sidebar, with Queen and the Librarian, and each says what it is for when you open it.
 - **Role, memory and skills are files** you can read and edit, for one bee, one project or the whole hive.
 - **Fewer tokens.** Sessions are compacted before they get expensive, and MCP servers a bee does not need are left out. In a measured three-round task a bee carried about 30% less context per round than plain `claude -p` with the same setup (29k against 44k tokens).

@@ -1171,6 +1171,60 @@ fs.rmSync(tmp, { recursive: true, force: true })
   assert.ok(garden.gardenerPrompt(garden.listSkills(root), 'T', { b2: 'Puff' }).includes('## new-b [only for Puff]'))
   garden.deleteSkill(root, 'new-b', home); eq(garden.scopes(root)['new-b'], undefined)
 }
+{ // how often a skill is opened, which ones could go, and putting one away
+  const sku = require('./skilluse'), root = path.join(tmp, 'my hive'), home = path.join(tmp, 'home-sku'), D = 86400000, now = Date.now(), file = n => path.join(root, 'skills', n, 'SKILL.md')
+  const put = (n, days = 30, body = 'steps') => { garden.saveSkill(root, n, garden.formatSkill(n, 'About ' + n, body)); const t = new Date(now - days * D); fs.utimesSync(file(n), t, t) }, list = () => garden.listSkills(root, home), one = n => list().find(s => s.name === n)
+  for (const n of ['deploy', 'csv', 'mail', 'young', 'linked']) put(n, n === 'young' ? 3 : 30)
+  const o = (name, input, r = root, h = home) => sku.opened({ role: 'tool', name, input }, r, h)
+  eq(o('Read', { file_path: file('deploy') }), ['deploy'])
+  eq(o('Bash', { command: `cat "${file('deploy')}" && sed -n 1,20p ${file('csv').replace(/ /g, '\\ ')}`, description: 'x' }).sort(), ['csv', 'deploy'])
+  eq(o('read_file', { absolute_path: file('mail') }), ['mail']); eq(o('shell', { command: ['bash', '-lc', `head '${file('mail')}'`] }), ['mail'])
+  eq([o('Skill', { skill: 'hive-deploy' }), o('Skill', { skill: 'deploy' }), o('Read', { file_path: path.join(home, '.claude/skills/hive-csv/SKILL.md') }), o('Bash', { command: 'cat ~/hive/skills/csv/SKILL.md' }, path.join(home, 'hive'))], [['deploy'], [], ['csv'], ['csv']])
+  // written, moved, listed or only talked about is not read; neither is a skill of that name somewhere else
+  for (const [n, i] of [['Write', { file_path: file('csv'), content: 'x' }], ['Edit', { file_path: file('csv') }], ['Bash', { command: `cat > "${file('csv')}" <<E` }], ['Bash', { command: `ls -la "${file('csv')}"` }], ['Bash', { command: `echo a; rm "${file('csv')}"` }], ['Task', { prompt: `Read ${file('csv')}` }], ['Read', { file_path: '/w/.claude/skills/csv/SKILL.md' }], ['Grep', { pattern: 'x', path: path.join(root, 'skills') }]]) eq(o(n, i), [])
+  eq(sku.opened({ role: 'assistant', text: file('csv') }, root, home), [])
+  // before the hive counted: what the chats say. Opened twice within half an hour is one use, and a session started after that had it and did not need it
+  const ago = d => now - d * D
+  eq(sku.counted(root), false)
+  sku.seed(root, list(), [{ id: 'c1', uses: [{ name: 'deploy', t: ago(5) }, { name: 'deploy', t: ago(5) + 60000 }, { name: 'deploy', t: ago(2) }], starts: [ago(40), ago(9), ago(1)], gets: () => true }, { id: 'c2', uses: [], starts: [ago(8), ago(7), ago(6), ago(4)], gets: n => n !== 'mail' }])
+  eq(sku.counted(root), true)
+  { const u = sku.uses(root); eq([u.deploy.n, u.deploy.last, u.deploy.given, u.csv.n, u.csv.given, u.mail.given, u.young.given], [2, ago(2), 1, 0, 6, 2, 1]) }
+  // only what many sessions had for a while, and never one that Claude Code outside the hive may be using
+  garden.linkSkill(root, 'linked', true, home)
+  eq(sku.review(root, list(), now).map(x => [x.name, x.kind, x.why]), [['csv', 'unused', '6 sessions had it, and none opened it']])
+  garden.linkSkill(root, 'linked', false, home); eq(sku.review(root, list(), now).map(x => x.name), ['csv', 'linked'])
+  for (let i = 0; i < 6; i++) sku.noteGiven(root, [one('mail'), one('young')])
+  eq(sku.review(root, list(), now).map(x => x.name), ['csv', 'linked', 'mail'])          // young: not for long enough
+  // opened: it stays. The same chat again right away is the same use
+  eq([sku.noteUse(root, 'c9', ['csv', 'ghost'], now), sku.noteUse(root, 'c9', ['csv'], now + 1000), sku.noteUse(root, 'c8', ['csv'], now + 2000)], [['csv'], [], ['csv']])
+  eq([sku.uses(root).csv.n, sku.uses(root).csv.given, sku.review(root, list(), now).some(x => x.name === 'csv')], [2, 0, false])
+  for (let i = 0; i < 15; i++) sku.noteGiven(root, [one('csv')])
+  eq([sku.review(root, list(), now + 50 * D).some(x => x.name === 'csv'), sku.review(root, list(), now + 61 * D).find(x => x.name === 'csv').why.replace(/\d{4}-\d\d-\d\d/, 'DAY')], [false, 'Last opened DAY. 15 sessions had it since and did not need it'])
+  // rewritten: it starts anew
+  put('mail', 0, 'other steps'); sku.noteGiven(root, [one('mail')]); eq(sku.uses(root).mail.given, 1)
+  // kept: not asked about again for long
+  sku.keep(root, 'linked'); for (let i = 0; i < 9; i++) sku.noteGiven(root, [one('linked')]); eq(sku.review(root, list(), now + 20 * D).some(x => x.name === 'linked'), false)
+  // what Gardener proposes: known skills, one of the kinds, with a reason; not what the user keeps, and not two that point at each other
+  eq(sku.propose(root, [{ name: 'deploy', kind: 'duplicate', into: 'csv', why: 'Same\n steps' }, { name: 'linked', kind: 'plain', why: 'x' }, { name: 'ghost', kind: 'plain', why: 'x' }, { name: 'young', kind: 'boring', why: 'x' }, { name: 'mail', kind: 'plain', why: ' ' }], list()), ['deploy'])
+  eq(sku.propose(root, [{ name: 'csv', kind: 'duplicate', into: 'mail', why: 'x' }, { name: 'mail', kind: 'duplicate', into: 'csv', why: 'x' }], list()), []); eq([sku.propose(root, 'x', list()), sku.propose(root, [{ name: 'deploy', kind: 'plain', why: 'again' }, { name: 'young', kind: 'plain', why: 'y' }], list(), ['young'])], [[], []])
+  eq(sku.review(root, list()).filter(x => x.kind !== 'unused'), [{ name: 'deploy', kind: 'duplicate', why: 'Same steps', into: 'csv' }])
+  // a new one of Gardener's is marked until it is opened, kept or edited
+  put('fresh', 0); sku.planted(root, ['fresh']); eq(sku.uses(root).fresh.fresh, true); sku.mine(root, 'fresh'); eq(sku.uses(root).fresh.fresh, false)
+  // what Gardener reads
+  { const p = garden.gardenerPrompt(list(), 'T', {}, '', { notes: sku.notes(root), away: [{ name: 'old-one', description: 'About old' }] })
+    assert.ok(/## deploy \[opened twice, last \d{4}-\d\d-\d\d; already proposed\]/.test(p) && /## linked \[never opened, 9 sessions had it; the user keeps it\]/.test(p) && /put these skills away[^\n]*old-one \(About old\)/.test(p) && /"retire": \[/.test(p), p.slice(-1800))
+    assert.ok(!/put these skills away/.test(garden.gardenerPrompt(list(), 'T'))) }
+  // put away: no bee gets it, and it comes back as it was, for the bees there still are
+  garden.setScope(root, 'deploy', { bees: ['a1', 'gone'] }, home); fs.writeFileSync(path.join(root, 'skills', 'deploy', 'run.sh'), 'echo')
+  sku.putAway(root, 'deploy', 'There twice', home)
+  eq([!!one('deploy'), garden.scopes(root).deploy, sku.listAway(root).map(x => [x.name, x.why, x.description, x.n]), sku.uses(root).deploy], [false, undefined, [['deploy', 'There twice', 'About deploy', 2]], undefined])
+  assert.ok(!garden.preamble(root, { id: 'a1' }).includes('deploy')); eq(list().some(s => s.name.startsWith('.')), false)
+  sku.bringBack(root, 'deploy', ['a1'], home)
+  eq([one('deploy').scope, fs.existsSync(path.join(root, 'skills', 'deploy', 'run.sh')), sku.listAway(root), sku.uses(root).deploy.n, sku.review(root, list()).some(x => x.name === 'deploy')], [{ bees: ['a1'], projects: [] }, true, [], 2, false])
+  sku.putAway(root, 'deploy', '', home); put('deploy', 0, 'a new one'); assert.throws(() => sku.bringBack(root, 'deploy', null, home), /another skill called deploy/); eq(one('deploy').body, 'a new one')
+  sku.putAway(root, 'deploy', '', home); eq(sku.listAway(root).length, 1); assert.ok(fs.readdirSync(path.join(root, 'skills', '.history')).filter(f => f.startsWith('deploy-')).some(f => fs.readFileSync(path.join(root, 'skills', '.history', f), 'utf8').includes('steps')))          // the one put away before is not lost
+  sku.dropAway(root, 'deploy'); eq(sku.listAway(root), []); assert.throws(() => sku.bringBack(root, 'deploy', null, home), /no longer there/); assert.throws(() => sku.dropAway(root, '../x'), /Skill names/)
+}
 { // the built-in browser: addresses, what needs an OK, what is never typed, and that its scripts parse
   const w = require('./browsertools'), ok = (kind, name, o) => !w.risky({ kind, name, ...o })
   // which requests a rule of browser_intercept is about
@@ -1617,6 +1671,9 @@ fs.rmSync(tmp, { recursive: true, force: true })
     { const s = garden.listSkills(R, R)[0]; eq([/--dry/.test(s.body), (s.raw.match(/^---$/gm) || []).length, s.description, s.scope.bees], [true, 2, 'When a customer wants money back', ['b1']]) }
     garden.saveSkill(R, 'refund-orders', garden.formatSkill('refund-orders', 'x', 'by the user')); await no(sk({ op: 'write', name: 'refund-orders', text: 'mine' }), /changed since you read it/)
     await sk({ op: 'give', name: 'refund-orders', bees: ['all'] }); eq(garden.listSkills(R, R)[0].scope, null); await no(sk({ op: 'give', name: 'refund-orders' }), /which bees/); await no(sk({ op: 'write', name: 'a/b', text: 'x', description: 'x' }), /small letters/)
+    { const sku = require('./skilluse'); sku.noteUse(R, 'c1', ['refund-orders']); assert.ok(/refund-orders: x \(for every bee, changed [\d-]+, opened once, last/.test((await sk({ op: 'list' })).text))
+      said.length = 0; await no(sk({ op: 'away', name: 'refund-orders' }, { ...G1, from: 'b1' }), /Only the user/); await sk({ op: 'away', name: 'refund-orders', text: 'Nobody uses it' }); eq([garden.listSkills(R, R).length, sku.listAway(R)[0].why], [0, 'Nobody uses it']); assert.ok(/Put away[\s\S]*refund-orders/.test((await sk({ op: 'list' })).text))
+      await no(sk({ op: 'back', name: 'other-one' }), /was put away/); await sk({ op: 'back', name: 'refund-orders' }); eq([garden.listSkills(R, R).length, said.map(e => [e.op, e.to])], [1, [['away', ''], ['back', 'for every bee']]]) }
     yes = false; await no(sk({ op: 'remove', name: 'refund-orders' }), /did not allow/); await C.act(G1, 'skills', { op: 'remove', name: 'refund-orders' }); assert.ok(/on the Skills page/.test(said.pop().text)); eq(garden.listSkills(R, R).length, 1)
     yes = true; await sk({ op: 'remove', name: 'refund-orders' }); eq(garden.listSkills(R, R).length, 0)
     await mem({ op: 'run' }); await sk({ op: 'run' }); await new Promise(r => setImmediate(() => setImmediate(r))); eq(ran, ['dreamer', 'gardener'])

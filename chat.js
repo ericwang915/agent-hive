@@ -21,7 +21,7 @@ const pane = $('#pane-chat')
 // A chat that is not on screen has no size: it is where the user left it, and goes to its end when it comes back (chatplus.js)
 const nearBottom = () => (away() ? pinned : pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120)
 const toBottom = () => { if (away()) pinned = true; else pane.scrollTop = pane.scrollHeight }
-const WHY = { event: () => 'Event', squad: e => `Squad job from ${e.from || 'the group'}`, queen: () => 'From Queen', room: () => 'From group', schedule: () => 'Scheduled', resume: () => 'Auto-resume', bee: e => `From ${e.from || 'another bee'}`, handoff: e => `Relay from ${e.from || 'upstream'}`, feedback: e => `Review from ${e.from || 'Reviewer'}` }
+const WHY = { event: () => 'Event', squad: e => `Squad job from ${e.from || 'the group'}`, queen: () => 'From Queen', room: () => 'From group', schedule: () => 'Scheduled', resume: () => 'Auto-resume', bee: e => `From ${e.from || 'another bee'}`, handoff: e => `Taken over from ${e.from || 'the bee before'}`, feedback: e => `Review from ${e.from || 'Reviewer'}` }
 const IMG_RE = /(?<![\w:/.~-])((?:~\/|\.{0,2}\/)?[\w\-.@\u4e00-\u9fa5]+(?:\/[\w\-.@\u4e00-\u9fa5]+)*\.(?:png|jpe?g|gif|webp|svg))(?![\w/])/gi
 
 function galleryOf(text, html, stamp) {
@@ -1037,8 +1037,9 @@ function renderFoot() {
   const rt = $('#relay-toggle')
   rt.hidden = !lead
   rt.className = 'tool' + (A.chatRelay ? ' on' : '')
-  rt.textContent = A.chatRelay ? `Relay → ${next}` : 'No relay'
-  rt.title = A.chatRelay ? 'Click to turn off: only this bee handles the message' : 'Click to turn on: hands off downstream when done, running the whole relay'
+  const rh = `${ICON[A.chatRelay ? 'right' : 'chat']}<span class="ell">${esc(A.chatRelay ? `Then ${next}` : `Only ${A.name}`)}</span>`
+  if (rt._h !== rh) { rt._h = rh; rt.innerHTML = rh }
+  rt.title = A.chatRelay ? `${next} takes over when ${A.name} is done with a message. Click to have only ${A.name} answer` : `Only ${A.name} answers. Click to have ${next} take over afterwards`
   // Hint line (by priority)
   const mate = S.agents.find(m => m.id !== A.id && m.workspace === A.workspace && ['running', 'paused'].includes(m.status) && !Team.layerOf(S.agents, A.id).includes(m))
   const q = A.queue ? A.queue.filter(x => !x.mine).length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
@@ -1048,7 +1049,7 @@ function renderFoot() {
     : A.status === 'running' ? (input.value.trim() ? `${keysFor().send} queues it · ${keysFor().now} sends it now` : (A.queue || []).some(x => x.mine) ? `${keysFor().now} interrupts and sends what is queued` : 'What you send now waits for this round')
     : A.status === 'paused' ? 'Paused'
     : A.status === 'setup' ? 'Setting up the repo…'
-    : lead ? (A.chatRelay ? `Hands off to ${next} when done` : 'Chat only, no handoff')
+    : lead ? (A.chatRelay ? `${next} takes over when ${A.name} is done` : `${next} does not take over after this`)
     : ups ? `Only ${A.name} handles this; nothing is passed on. Ask ${leadBee ? leadBee.name : 'the lead'} to run the whole chain`
     : q ? `${q} queued` : ''
   updSend()

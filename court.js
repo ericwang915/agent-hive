@@ -3,7 +3,7 @@
 // own bees: in no squad, no report and no count, and no bee can ask them, or it would hear what another one was told. main.js hands in what it owns (h)
 'use strict'
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
-const bt = require('./beetools'), garden = require('./garden'), layers = require('./layers'), { chatAt } = require('./common')
+const bt = require('./beetools'), garden = require('./garden'), layers = require('./layers'), sku = require('./skilluse'), { chatAt } = require('./common')
 
 const SOUL = {
   dreamer: 'You look after the memories of this hive. You keep each line short, exact and still true, and you say where it comes from.',
@@ -118,14 +118,28 @@ module.exports = h => {
   // Those a CLI without tools is given in full, as many as there is room for
   const ROOM = 24000
   const fits = all => { let left = ROOM; return all.filter(s => s.body.length <= left && (left -= s.body.length, true)) }
+  // All of them, with how often each was opened, those that could go, and those put away
+  function listing(all) {
+    const r = root(), notes = sku.notes(r), could = sku.review(r, all), away = sku.listAway(r)
+    return (all.map(s => `- ${s.name}: ${s.description} (${[reach(s), `changed ${new Date(s.mtime).toISOString().slice(0, 10)}`, notes[s.name]].filter(Boolean).join(', ')})`).join('\n') || 'There are no skills yet.')
+      + (could.length ? `\n\nThese could be cleared out. It is up to the user:\n${could.map(x => `- ${x.name}: ${x.into ? `says the same as ${x.into}. ` : ''}${x.why}`).join('\n')}` : '')
+      + (away.length ? `\n\nPut away, no bee gets them:\n${away.map(x => `- ${x.name}: ${x.description}`).join('\n')}` : '')
+  }
   async function skills(a, args, onClose, blind) {
     const op = String(args.op || ''), all = garden.listSkills(root())
-    if (op === 'list') return { text: all.map(s => `- ${s.name}: ${s.description} (${reach(s)}, changed ${new Date(s.mtime).toISOString().slice(0, 10)})`).join('\n') || 'There are no skills yet.' }
+    if (op === 'list') return { text: listing(all) }
     if (op === 'chats') return chats(args)
     if (op === 'run') { mayChange(a); return goNow('gardener') }
-    if (!['read', 'write', 'give', 'remove'].includes(op)) throw new Error('"op" is one of: list, read, write, give, remove, chats, run')
+    if (!['read', 'write', 'give', 'away', 'back', 'remove'].includes(op)) throw new Error('"op" is one of: list, read, write, give, away, back, remove, chats, run')
     const name = cut(args.name, 60).toLowerCase().replace(/[\s_]+/g, '-'), s = all.find(x => x.name === name), at = `${a.id} ${name}`
     if (!garden.SKILL_NAME.test(name)) throw new Error('Give the name of the skill: small letters, digits and hyphens')
+    if (op === 'back') {
+      mayChange(a); const was = sku.listAway(root()).find(x => x.name === name)
+      if (!was) throw new Error(`No skill called "${name}" was put away`)
+      sku.bringBack(root(), name, [...beesHere(), ...S().projects].map(x => x.id)); changed()
+      h.log(a, { role: 'skill', op, name, to: reach(garden.listSkills(root()).find(x => x.name === name)), text: was.description })
+      return { text: `${name} is back, for the same bees as before.` }
+    }
     if (op !== 'write' && !s) throw new Error(`There is no skill called "${name}". ${all.length ? `The skills: ${all.map(x => x.name).join(', ')}` : 'There are none yet'}`)
     if (op === 'read') { knows(at, s.raw); return { text: `${s.name}, ${reach(s)}\n\n${s.raw}` } }
     mayChange(a)
@@ -150,6 +164,10 @@ module.exports = h => {
       garden.setScope(root(), name, scope); changed()
       const to = reach({ scope }); h.log(a, { role: 'skill', op: 'give', name, to, text: s.description })
       return { text: `${name} is ${to} now.` }
+    }
+    if (op === 'away') {
+      sku.putAway(root(), name, cut(args.text, 240)); changed(); h.log(a, { role: 'skill', op, name, to: '', text: s.description })
+      return { text: `${name} is put away: no new session gets it. It can be brought back any time, here ("back") or on the Skills page.` }
     }
     if (!await h.askOk(a.id, 'Skills', `Remove the skill "${name}", which is ${reach(s)}`, '', onClose, true)) throw new Error('The user did not allow it')
     h.dropSkill(name); changed(); h.log(a, { role: 'skill', op: 'remove', name, to: '', text: s.description })
@@ -179,9 +197,9 @@ module.exports = h => {
         + (tools ? 'Use your tool "memory" for all of it; you have no other access to these files.'
           : `This is what they say:\n\n${clip(memories().map(m => `### ${m.name}\n${onPage(h.layerOf(root(), m.key)).map(o => '- ' + o.text).join('\n') || '(nothing)'}`).join('\n\n'))}\n\nTo change something, put it into the block described below: {"memory": [{"op": "add", "whose": "shared or a bee's name", "text": "the line"}, {"op": "change", "whose": "…", "line": "the line as it is", "text": "as it should be"}, {"op": "remove", "whose": "…", "line": "the line"}]}`)
     }
-    return `## You are Gardener\nYou look after the skills of this hive: written steps for a kind of work that comes up again. Every bee starts with the list of the skills it was given and reads one when it fits. ${night}\n\nA skill is worth writing when the steps are concrete and will be needed again. Extend one that is there rather than write a second one about the same thing. When the user wants something a bee did written down, read that chat first and write only what it shows.\n\nThe skills:\n${garden.listSkills(root()).map(s => `- ${s.name}: ${s.description} (${reach(s)})`).join('\n') || '(none yet)'}\n\n`
+    return `## You are Gardener\nYou look after the skills of this hive: written steps for a kind of work that comes up again. Every bee starts with the list of the skills it was given and reads one when it fits. ${night}\n\nA skill is worth writing when the steps are concrete and will be needed again. Extend one that is there rather than write a second one about the same thing. A skill nobody opens still takes room in every session, and an outdated one leads a bee astray: when the user wants to tidy up, go by how often each was opened and by what it says, and put away ("away") what they agree to. When the user wants something a bee did written down, read that chat first and write only what it shows.\n\nThe skills:\n${listing(all)}\n\n`
       + (tools ? 'Use your tool "skills" for all of it; you have no other access to these files.'
-        : `This is what they say:\n\n${all.map(s => `### ${s.name}\n${whole.includes(s) ? s.body : '(Too long to show here. You cannot change this one; say so when the user asks for it.)'}`).join('\n\n') || '(nothing)'}\n\nTo write or change one, put it into the block described below: {"skills": [{"op": "write", "name": "kebab-case-name", "description": "when to use it, in one sentence", "text": "the whole skill in Markdown", "bees": ["a bee's name, or all"]}]}`)
+        : `This is what they say:\n\n${all.map(s => `### ${s.name}\n${whole.includes(s) ? s.body : '(Too long to show here. You cannot change this one; say so when the user asks for it.)'}`).join('\n\n') || '(nothing)'}\n\nTo write or change one, put it into the block described below: {"skills": [{"op": "write", "name": "kebab-case-name", "description": "when to use it, in one sentence", "text": "the whole skill in Markdown", "bees": ["a bee's name, or all"]}, {"op": "away", "name": "one to put away"}, {"op": "back", "name": "one to bring back"}]}`)
   }
 
   return { ensure, roleOf, tool, act, brief, told }

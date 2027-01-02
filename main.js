@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerMonitor, 
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto')
 const { spawn, execFile, execFileSync } = require('child_process')
 const { rankOf, splitReport, asChat, titleFrom, chatAt, FACE, freeFace, levelName, modelName, noMarks, APP_LINKS } = require('./common')
-const core = require('./core'), Team = require('./team'), garden = require('./garden'), qt = require('./queen'), files = require('./files'), evs = require('./events'), outs = require('./outputs'), layers = require('./layers'), bt = require('./beetools'), Side = require('./side'), gits = require('./git')
+const core = require('./core'), Team = require('./team'), garden = require('./garden'), qt = require('./queen'), files = require('./files'), evs = require('./events'), outs = require('./outputs'), layers = require('./layers'), sku = require('./skilluse'), bt = require('./beetools'), Side = require('./side'), gits = require('./git')
 const { upIds } = Team, { git, tryGit, repoInfo, headOf, slotKey, ymd } = core
 const NIGHT = garden.NIGHT
 
@@ -152,7 +152,7 @@ function sendTo(w, ch, data) {
     for (const f of w.webContents.mainFrame.framesInSubtree) try { if (ourPage(f)) f.send(ch, data) } catch {}
   } catch {}
 }
-function send(ch, data) { for (const w of BrowserWindow.getAllWindows()) sendTo(w, ch, data) }
+function send(ch, data) { if (ch === 'garden-changed') lookSoon(); for (const w of BrowserWindow.getAllWindows()) sendTo(w, ch, data) }
 let pushTimer = null
 function push() {            // broadcast all agents (coalesces calls made in the same tick)
   if (syncProjects()) send('projects', state.projects)
@@ -285,6 +285,7 @@ function log(a, e) {
     const l = first(e.role === 'assistant' ? String(rp ? rp.body || rp.summary : e.text || '').replace(/[*`]|^#+\s*/gm, '') : e.text)      // no Markdown marks in the preview
     if (l) a.tail = [...(a.tail || []), ((e.role === 'tool' ? '● ' : e.role === 'user' ? '> ' : '') + l).slice(0, 90)].slice(-3)
   }
+  if (e.role === 'tool') noteSkills(a, e)
   send('entry', { id: a.id, entry: e })
   push()
 }
@@ -625,11 +626,11 @@ function run(a, prompt, why = 'manual', meta = {}) {
   if (!one && a.sessionCwd && a.sessionCwd !== cwd) { delete a.sessionId; delete a.context }       // a session belongs to a directory
   let full = prompt
   const mem = !!state.settings.memoryInject, project = projectOf(a)
-  let role = ''
+  let role = '', gets = null                              // gets: the skills in the list of a new session, counted once it has started
   try { role = garden.standing(wsRoot(), a, project) } catch {}
   if (one || !a.sessionId) {
     let pre = ''
-    try { pre = garden.preamble(wsRoot(), a, { project, memory: mem }) } catch {}
+    try { pre = garden.preamble(wsRoot(), a, { project, memory: mem }); if (mem && !one && a.kind !== 'look' && !(beeFor(a) || a).staff) gets = garden.skillsFor(wsRoot(), a, project && project.id) } catch {}
     const wikis = wikiBrief(a), job = royal.brief(a, a.engine === 'claude' && !!approvePort)
     if (job) pre = [pre, `<hive-context>${job}</hive-context>`].filter(Boolean).join('\n\n')
     if (wikis) pre = [pre, `<hive-context>${wikis}</hive-context>`].filter(Boolean).join('\n\n')
@@ -694,7 +695,7 @@ function run(a, prompt, why = 'manual', meta = {}) {
         event(a, `Could not use Chrome: ${chromeExt() ? 'the extension did not answer' : 'the Claude in Chrome extension is not installed'}`, 'warn')
       }
     },
-    sid => { if (!one && !p.off && (a.sessionId !== sid || a.fork || a.carry)) { a.sessionId = sid; delete a.fork; delete a.carry; save() } },
+    sid => { if (gets) { const got = gets; gets = null; try { sku.noteGiven(wsRoot(), got) } catch (e) { console.error('skills', e) } } if (!one && !p.off && (a.sessionId !== sid || a.fork || a.carry)) { a.sessionId = sid; delete a.fork; delete a.carry; save() } },
     u => { use.usd = Math.max(use.usd, u.usd); use.tin += u.tin; use.tout += u.tout },      // a round that goes on when its own agents are done reports twice, the cost as a running total
     cx => { if (!one && !p.off) { a.context = { ...(a.context || {}), ...cx }; push() } },
     v => { partial = v; if (!partialTimer) partialTimer = setTimeout(() => { partialTimer = null; send('partial', { id: a.id, ...(partial || { end: true }) }) }, 70) })
@@ -1061,6 +1062,7 @@ function tick() {
     run(a, a.prompt, 'schedule')
   }
   eventTick()
+  if (!(now.getMinutes() % 30)) lookSoon()                // some have lain idle long enough by now
   for (const k in NIGHT) {
     const n = state.settings.night[k], key = slotKey({ mode: 'daily', time: n.time }, now)
     if (key && key !== n.lastKey) { n.lastKey = key; nightRun(k) }
@@ -2198,9 +2200,42 @@ const wikiBrief = a => { try { return books.brief(a, a.engine === 'claude' && !!
 const wikiKey = a => { try { return books.key(a) } catch { return a.knows || '' } }
 
 function dropSkill(name) {
-  garden.deleteSkill(wsRoot(), name)
+  garden.deleteSkill(wsRoot(), name); sku.drop(wsRoot(), name)
   for (const a of state.agents) if ((a.skillsOff || []).includes(name)) { a.skillsOff = a.skillsOff.filter(n => n !== name); if (!a.skillsOff.length) delete a.skillsOff }
   push(); send('garden-changed')
+}
+// How often each skill is opened (skilluse.js). Counting never stops a round
+const SINCE = Date.now()
+function noteSkills(a, e) { try { if (!(beeFor(a) || a).staff) { const names = sku.opened(e, wsRoot(), HOME); if (names.length && sku.noteUse(wsRoot(), a.id, names, e.t).length) lookSoon() } } catch (x) { console.error('skills', x) } }
+// The first time: what the chats say about the time before the hive counted
+let counting = null
+const countOld = () => counting = counting || countLogs().catch(e => console.error('skills', e)).finally(() => { counting = null })
+async function countLogs() {
+  const root = wsRoot()
+  if (sku.counted(root)) return
+  const skills = garden.listSkills(root), rows = []
+  for (const a of skills.length ? runners().filter(x => x.kind !== 'look' && !(beeFor(x) || x).staff) : []) {
+    await new Promise(setImmediate)
+    const row = { id: a.id, uses: [], starts: [] }, has = new Set(garden.skillsFor(root, a, (projectOf(a) || {}).id).map(x => x.name))
+    for (const e of readLog(a.id)) {
+      if (e.copy || !(e.t < SINCE)) continue          // a branched chat begins with a copy of the one it came from
+      if (e.role === 'tool') for (const name of sku.opened(e, root, HOME)) row.uses.push({ name, t: e.t })
+      else if (e.role === 'system' && /^New session: included .*\bskill list/.test(e.text || '')) row.starts.push(e.t)
+    }
+    rows.push({ ...row, gets: n => has.has(n) })
+  }
+  if (root === wsRoot()) { sku.seed(root, skills, rows); send('garden-changed') }
+}
+// How many skills could go: Gardener's row in the sidebar says so
+let lookTimer = null
+function lookSoon() { if (!lookTimer) lookTimer = setTimeout(() => { lookTimer = null; lookOver() }, 300) }
+function lookOver() {
+  if (!state || !state.gardener) return
+  let n = 0
+  try { n = sku.review(wsRoot(), garden.listSkills(wsRoot())).length } catch (e) { console.error('skills', e) }
+  if ((state.gardener.clear || 0) === n) return
+  if (n) state.gardener.clear = n; else delete state.gardener.clear
+  push()
 }
 
 // ───────── Night bees ─────────
@@ -2220,7 +2255,7 @@ async function nightRun(k, manual) {
     const size = logs.reduce((n0, l) => n0 + l.entries.reduce((x, e) => x + (e.role === 'user' || e.role === 'assistant' ? String(e.text || '').length : 0), 0), 0)
     if (!manual && !review && size < 2000 && started - n.lastAt < 3 * 86400000) return
     const text = review ? '(no new conversations: this pass only reviews the existing memories)' : garden.transcript(logs)
-    let changed, summary
+    let changed, summary, asks = 0
     if (k === 'dreamer') {
       // every bee's memory, not only those of the bees that spoke: an idle bee's memory ages too
       // Dreamer does not rewrite the memories: it says which observation each new fact supports, and the pages are made from the observations.
@@ -2242,25 +2277,29 @@ async function nightRun(k, manual) {
         if (layerWrite(root, key, l, 'Dreamer')) changed.push(key === 'hive' ? 'shared memory' : byId(key).name)
       }
     } else {
+      await countOld()                                     // right after an update it may not be through yet
       const have = garden.listSkills(root)
       const names = Object.fromEntries([...state.agents, ...state.projects].map(x => [x.id, x.name]))
-      const res = garden.parseJson(await once(garden.gardenerPrompt(have, text, names, royal.told('gardener')), chore()))
-      changed = garden.applySkills(root, res, garden.lockedSkills(have), state.agents.map(a => a.id)); summary = res.summary
+      const res = garden.parseJson(await once(garden.gardenerPrompt(have, text, names, royal.told('gardener'), { notes: sku.notes(root), away: sku.listAway(root) }), chore()))
+      const locked = garden.lockedSkills(have)
+      changed = garden.applySkills(root, res, [...locked, ...sku.listAway(root).map(x => x.name)], state.agents.map(a => a.id)); summary = res.summary
+      sku.planted(root, changed.filter(n => !have.some(s => s.name === n)))
+      asks = sku.propose(root, res.retire, garden.listSkills(root), [...locked, ...changed]).length
     }
     summary = String(summary || '').slice(0, 600)
     garden.writeDream(root, today(), meta.name, summary, changed)
     if (!review) n.lastAt = started          // a review read no logs: entries waiting for their reply are still unread
     n.last = { t: Date.now(), summary, changed, agents: logs.length, review: review || undefined }
-    const what = k === 'dreamer' ? (changed.length ? `updated ${changed.length} memor${changed.length === 1 ? 'y' : 'ies'}` : 'no memory changes') : (changed.length ? `skills: ${changed.join(', ')}` : 'no new skills')
-    event(bee, `Finished ${meta.verb} · ${review ? 'reviewed the memories' : `read ${[[logs.filter(l => !l.agent.plain).length, 'bee'], [logs.filter(l => l.agent.plain).length, 'project']].filter(x => x[0]).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' and ')}`} · ${what}`, 'done', changed.length > 0)
+    const what = k === 'dreamer' ? (changed.length ? `updated ${changed.length} memor${changed.length === 1 ? 'y' : 'ies'}` : 'no memory changes') : (changed.length ? `skills: ${changed.join(', ')}` : 'no new skills') + (asks ? ` · ${asks} could be cleared out` : '')
+    event(bee, `Finished ${meta.verb} · ${review ? 'reviewed the memories' : `read ${[[logs.filter(l => !l.agent.plain).length, 'bee'], [logs.filter(l => l.agent.plain).length, 'project']].filter(x => x[0]).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' and ')}`} · ${what}`, 'done', changed.length > 0 || asks > 0)
   } catch (e) { if (!e.interrupted && !quitting) event(bee, `${meta.verb[0].toUpperCase() + meta.verb.slice(1)} failed: ${e.message}`, 'error') }   // an interrupted night run just waits for the next night
   finally { nightBusy.delete(k); send('night-busy', [...nightBusy]); send('garden-changed'); save() }
 }
 
 function gardenInfo() {
-  const root = wsRoot(), bees = [...state.agents, ...court()]
+  const root = wsRoot(), bees = [...state.agents, ...court()], skills = garden.listSkills(root), used = sku.uses(root)
   return {
-    root, skills: garden.listSkills(root), hive: garden.readMemory(root, 'hive'),
+    root, skills: skills.map(s => ({ ...s, use: used[s.name] || null })), clear: sku.review(root, skills), away: sku.listAway(root), hive: garden.readMemory(root, 'hive'),
     agents: Object.fromEntries(bees.map(a => [a.id, garden.readMemory(root, a.id)])),
     layers: Object.fromEntries(['hive', ...bees.map(a => a.id)].map(key => { const l = layers.load(root, key); return [key, l ? layers.view(l) : null] })),
     versions: Object.fromEntries(['hive', ...bees.map(a => a.id), ...state.projects.map(p => p.id)].map(key => [key, garden.memoryVersions(root, key)])),
@@ -2354,7 +2393,7 @@ function ownWrite(c, key, text) {
   text = String(text == null ? '' : text)
   if (x.key === 'role') return setSoul(beeFor(c), text)
   if (!x.key.startsWith('skill:')) return saveMemory(x.key, text)
-  garden.saveSkill(wsRoot(), x.name, text.slice(0, 200000)); send('garden-changed')
+  garden.saveSkill(wsRoot(), x.name, text.slice(0, 200000)); sku.mine(wsRoot(), x.name); send('garden-changed')
 }
 function setSoul(a, text) {
   text = String(text || '').trim()
@@ -3254,7 +3293,7 @@ function ipc() {
     name = String(name || '')
     if (isNew && garden.listSkills(wsRoot()).some(s => s.name === name)) throw new Error('There is already a skill of that name')
     const sc = cleanScope(scope)
-    garden.saveSkill(wsRoot(), name, String(raw || '').slice(0, 200000))
+    garden.saveSkill(wsRoot(), name, String(raw || '').slice(0, 200000)); sku.mine(wsRoot(), name)
     if (sc !== undefined) garden.setScope(wsRoot(), name, sc)
     send('garden-changed')
   })
@@ -3266,6 +3305,10 @@ function ipc() {
     push()
   })
   handle('deleteSkill', name => dropSkill(String(name || '')))
+  handle('skillKeep', name => { sku.keep(wsRoot(), String(name || '')); send('garden-changed') })
+  handle('skillAway', name => { name = String(name || ''); const x = sku.review(wsRoot(), garden.listSkills(wsRoot())).find(k => k.name === name); sku.putAway(wsRoot(), name, x ? x.why : ''); send('garden-changed') })
+  handle('skillBack', name => { sku.bringBack(wsRoot(), String(name || ''), [...state.agents, ...state.projects].map(x => x.id)); send('garden-changed') })
+  handle('skillAwayDrop', name => { sku.dropAway(wsRoot(), String(name || '')); send('garden-changed') })
   handle('linkSkill', (name, on) => { garden.linkSkill(wsRoot(), String(name || ''), !!on); send('garden-changed') })
   handle('saveMemory', (key, md) => saveMemory(key, md))
   handle('memWrong', (key, id) => {          // "This is wrong": the observation is kept as replaced, and Dreamer is told not to bring it back
@@ -3387,7 +3430,7 @@ else {
     importPath()
     load()
     ipcMain.on('look', e => { e.returnValue = lookNow() }); nativeTheme.themeSource = lookNow().mode; nativeTheme.on('updated', paintWindows)          // asked for by the preload, before a page is painted
-    books.ensure(); royal.ensure()
+    books.ensure(); royal.ensure(); setTimeout(() => countOld().then(lookOver), 3000)
     accountsStart()
     startApprovals()
     ipc()

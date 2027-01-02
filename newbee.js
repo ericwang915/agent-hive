@@ -9,6 +9,23 @@ const TEMPLATES = [
   ['Social media', 'Plans and drafts posts, and learns what works', 'You look after a social media account. Suggest what to post and when, and write the drafts in the voice of the account. Look at how earlier posts did before you plan new ones, and say what you learned. Every number and claim in a post must be true. Never publish, reply or follow without a clear yes from me.'],
   ['Data analyst', 'Works with numbers and shows how it got there', 'You work with numbers. Look at the raw data before you calculate: missing values, doubles, units. Show how you got to a result so it can be repeated, and give the answer in one sentence before the tables.'],
 ]
+// What the Hive page shows before the first bee: where to start, and which CLIs were found on this Mac. Without any of them nothing can start, so they come first then
+const beginRow = (act, icon, color, name, what, more = '') => `<button class="au-i" ${act}><span class="t" style="--c:${color}">${ICON[icon]}</span><span class="grow"><b class="ell">${name}</b><span class="sub ell">${what}</span></span>${more}${ICON.right}</button>`
+function welcomeHtml() {
+  const list = S.engines.filter(e => !e.custom), have = list.filter(e => e.installed), miss = list.filter(e => !e.installed && (e.install || e.url))
+  const cli = e => `<div class="au-i cli"><span class="t" style="--c:var(--mute)">${engineIcon(e, 18)}</span><span class="grow"><b class="ell">${esc(e.label)}</b>${e.installed ? '<span class="sub">Uses the sign-in you have in Terminal</span>' : e.install ? `<code class="ell" title="${esc(e.install)}">${esc(e.install)}</code>` : '<span class="sub">Installed from its website</span>'}</span>
+    ${e.installed ? `<span class="ok">${ICON.check}Ready</span>` : e.install ? `<button class="btn sm" data-act="copy-install" data-id="${e.id}">${ICON.copy}Copy</button>` : ''}${!e.installed && e.url ? `<button class="btn sm ghost" data-act="cli-site" data-id="${e.id}">Website</button>` : ''}</div>`
+  const start = `<h3 class="au-cap">Start here</h3><div class="aus">
+    ${beginRow('data-act="project-folder"', 'folder', '#4D8BD6', 'Open a project', `Pick a folder and chat with ${have.length ? esc(have[0].label) : 'a CLI'} in it. No bee needed`)}
+    ${beginRow('data-act="clone-new"', 'cloudDown', '#6C7BD9', 'Clone a project from Git', 'Paste the link of a repository, and chat in it once it is here')}
+    ${beginRow('data-act="hatch"', 'hive', '#D97757', 'Make your first bee', 'An agent with a name, a job and a memory of its own, there again tomorrow')}
+    ${beginRow('data-act="bee-tpls"', 'layers', '#C98A1B', 'Start from a template', `${TEMPLATES.slice(0, 5).map(t => t[0]).join(', ')} and ${TEMPLATES.length - 5} more`)}
+    ${beginRow('data-act="queen-room"', 'crown', '#B7791F', 'Ask the Queen', 'Say what you want done. She suggests the bees for it and hands out the work')}</div>`
+  const clis = have.length
+    ? `<h3 class="au-cap">On this Mac</h3><div class="aus">${have.map(cli).join('')}</div>${miss.length ? `<details class="more-cli"><summary>${miss.length} more CLI${miss.length === 1 ? '' : 's'} Agent Hive can use</summary><div class="aus">${miss.map(cli).join('')}</div></details>` : ''}`
+    : `<h3 class="au-cap">First, a coding CLI<span>Agent Hive runs the ones on your Mac. Paste one of these into Terminal, sign in there once, then look again</span></h3><div class="aus">${miss.map(cli).join('')}</div><div class="again"><button class="btn primary" data-act="recheck">${ICON.refresh}Look again</button></div>`
+  return `<div class="begin">${have.length ? start + clis : clis + start}</div>`
+}
 const baseName = p => String(p || '').replace(/\/+$/, '').split('/').pop()
 const freeName = n => { const used = new Set(S.agents.map(a => a.name.toLowerCase())); let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} ${i++}`; return x }
 
@@ -61,7 +78,7 @@ function drawNew() {
   <div class="nb-body">
     <textarea id="f-soul" rows="5" maxlength="8000" spellcheck="false" placeholder="Who it is and what it does">${esc(F.soul)}</textarea>
     ${F.from ? `<div class="hint">${fromLine(F.from)}</div>` : ''}
-    <div class="two"><label class="field"><span class="lab">Agent</span><select id="nb-engine">${S.engines.map(e => `<option value="${e.id}" ${e.id === F.engine ? 'selected' : ''} ${e.installed ? '' : 'disabled'}>${esc(e.label)}${e.custom ? ' (your own CLI)' : e.installed ? '' : ' (not found)'}</option>`).join('')}</select></label>
+    <div class="two"><label class="field"><span class="lab">Runs on</span><select id="nb-engine">${S.engines.map(e => `<option value="${e.id}" ${e.id === F.engine ? 'selected' : ''} ${e.installed ? '' : 'disabled'}>${esc(e.label)}${e.custom ? ' (your own CLI)' : e.installed ? '' : ' (not found)'}</option>`).join('')}</select></label>
       <label class="field"><span class="lab">Model</span><select id="nb-model"></select></label></div>
     <div id="nb-cli"></div>
     ${u ? `<div class="nb-after">${ICON.branch}<span class="grow">When <b>${esc(u.name)}</b> is done, this bee takes over in the same folder</span><select id="nb-part">${['review', 'test'].map(k => `<option value="${k}" ${F.after.part === k ? 'selected' : ''}>${esc(S.presets[k].label)}</option>`).join('')}</select></div>` : '<div id="nb-link"></div>'}

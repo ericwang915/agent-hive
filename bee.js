@@ -454,7 +454,7 @@ function beeSkills(a) {
   if (!G) return '<div class="mute pad">Looking…</div>'
   const p = projOf(a), own = G.skills.filter(s => s.scope && s.scope.bees.includes(a.id)), proj = p ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id) && !own.includes(s)) : [], all = G.skills.filter(s => !s.scope)
   const add = (k, id) => `<button class="btn sm ghost" data-act="skill-new" data-${k}="${id}">${ICON.plus}New</button>`
-  return sec(`Only ${esc(a.name)}`, own.map(s => skillRow(a, s)).join('') || `<button class="side-new" data-act="skill-new" data-bee-for="${a.id}">Write a skill only this bee gets…</button>`, own.length ? add('bee-for', a.id) : '')
+  return sec(`Only ${esc(a.name)}`, own.map(s => skillRow(a, s)).join('') || `<button class="side-new" data-act="skill-new" data-bee-for="${a.id}">${ICON.plus}Write a skill only this bee gets</button>`, own.length ? add('bee-for', a.id) : '')
     + (p && proj.length ? sec(`From the project ${esc(p.name)}`, proj.map(s => skillRow(a, s)).join('')) : '')
     + (all.length ? sec('From the hive', all.map(s => skillRow(a, s)).join(''), `<button class="lnk" data-act="view" data-view="skills">All skills</button>`) : '')
     + (a.engine === 'claude' ? `<div class="mute pad">${a.noSkills ? 'Claude Code\'s own skills are switched off for it.' : 'It also has the skills installed in Claude Code.'} <button class="lnk" data-act="edit" data-id="${a.id}">Change in settings</button></div>` : '')
@@ -474,14 +474,14 @@ function readScope() {
 
 // ───────── A project: a tab beside the chat, and a page of its own ─────────
 const projNotes = p => sec('Notes', G ? memCard(p.id, '<b class="round">Every bee and chat here gets these</b>', (G.notes || {})[p.id] || '', 'How the project is built, what to watch out for, what is off limits. Whoever works here starts with it.') : '')
-const projSkills = p => sec('Skills', (G ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id)) : []).map(s => `<div class="sk"><button class="main" data-act="skill-edit" data-n="${esc(s.name)}"><span class="nm ell">${esc(s.name)}</span><span class="ds">${esc(s.description) || 'No description'}</span></button></div>`).join('') + `<button class="side-new" data-act="skill-new" data-project-for="${p.id}">Write a skill for this project…</button>`)
-const projTalks = p => sec('Chats', talksOf(p).slice(0, 8).map(c => prow(c.status === 'running' ? '<span class="spin"></span>' : beeFace(c, 20), esc(chatName(c)), view === 'bee' && c.id === chatId ? 'this one' : chatAt(c) ? agoShort(chatAt(c)) : '', `data-act="talk" data-id="${c.id}"`)).join('') + `<button class="side-new" data-act="talk-new" data-id="${p.id}">New chat here…</button>`)
+const projSkills = p => sec('Skills', (G ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id)) : []).map(s => `<div class="sk"><button class="main" data-act="skill-edit" data-n="${esc(s.name)}"><span class="nm ell">${esc(s.name)}</span><span class="ds">${esc(s.description) || 'No description'}</span></button></div>`).join('') + `<button class="side-new" data-act="skill-new" data-project-for="${p.id}">${ICON.plus}Write a skill for this project</button>`)
+const projTalks = p => sec('Chats', talksOf(p).slice(0, 8).map(c => prow(c.status === 'running' ? '<span class="spin"></span>' : beeFace(c, 20), esc(chatName(c)), view === 'bee' && c.id === chatId ? 'this one' : chatAt(c) ? agoShort(chatAt(c)) : '', `data-act="talk" data-id="${c.id}"`)).join('') + `<button class="side-new" data-act="talk-new" data-id="${p.id}">${ICON.plus}New chat here</button>`)
 function beeProject(a) {
   const p = projHere(a)
   const bees = beesIn(p)
   return `<div class="pj">${projTile(p, 36)}<div class="grow"><b class="round ell">${esc(p.name)}</b><div class="sub ell" title="${esc(p.path)}">${esc(tilde(p.path, S.home))}</div></div><button class="btn sm icon ghost" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button></div>`
     + projTalks(p) + spacesHtml(p)
-    + sec('Bees', bees.map(b => prow(statusOf(b) === 'running' ? '<span class="spin"></span>' : beeFace(b, 22), esc(b.name), b.id === a.id ? 'this one' : esc(STATUS[b.status] || b.status), `data-act="chat" data-id="${b.id}"`)).join('') + (S.agents.length < S.max ? `<button class="side-new" data-act="project-hatch" data-id="${p.id}">New bee in this folder…</button>` : ''))
+    + sec('Bees', bees.map(b => prow(statusOf(b) === 'running' ? '<span class="spin"></span>' : beeFace(b, 22), esc(b.name), b.id === a.id ? 'this one' : esc(STATUS[b.status] || b.status), `data-act="chat" data-id="${b.id}"`)).join('') + (S.agents.length < S.max ? `<button class="side-new" data-act="project-hatch" data-id="${p.id}">${ICON.plus}New bee in this folder</button>` : ''))
     + projNotes(p) + projSkills(p) + filesSec([...bees, hostOf(p)].filter(Boolean).map(b => b.id), 8)
 }
 // Picking a project goes to work in it: the chat that was busy there last, of a bee or of the project itself, with the project beside it. Where there is none yet, a new one begins
@@ -495,6 +495,9 @@ function projectChat(id) {
   openLast(b.id)
 }
 function openProject(id) { if (!projById(id)) return toast('No longer exists'); if (memEdit && memEdit !== id) memEdit = null; projId = id; show('project') }
+// A bee as a row: what it said last, its part in a squad, how it is doing
+const beeRow = b => `<div class="au" data-bee="${b.id}"><div class="au-h"><button class="main" data-act="chat" data-id="${b.id}">${beeFace(b, 34)}<span class="grow"><b class="ell">${esc(b.name)}</b><span class="sub ell">${esc(chatLine(b)[1])}</span></span></button>
+    <span class="nx ell">${Team.inTeam(S.agents, b.id) ? esc(chatRole(b)) : ''}</span><span class="st">${pill(b.status)}</span><span class="acts">${mainBtn(b)}${iconBtns(b)}</span></div></div>`
 function renderProject() {
   if (view !== 'project') return
   const p = projById(projId), el = $('#v-project')
@@ -502,12 +505,11 @@ function renderProject() {
   if (memEdit === p.id && $('#v-project #mem-text')) return
   const bees = beesIn(p), ids = [...bees, hostOf(p)].filter(Boolean).map(b => b.id), rooms = R.rooms.filter(r => !queens(r) && r.members.some(id => ids.includes(id)))
   const run = bees.filter(b => b.status === 'running').length
-  const cols = Math.max(1, Math.floor((el.clientWidth - 72 + GAP) / (300 + GAP))), colW = (el.clientWidth - 72 - (cols - 1) * GAP) / cols, done = new Set()
-  let cards = ''
-  for (const b of bees) { if (done.has(b.id)) continue; const team = Team.teamOf(S.agents, b.id); team.forEach(m => done.add(m.id)); cards += team.length > 1 ? teamHtml(team, cols, colW) : cardHtml(b) }
+  const order = [], seen = new Set()          // a squad stays together, in the order it works
+  for (const b of bees) for (const m of Team.teamOf(S.agents, b.id)) if (!seen.has(m.id)) { seen.add(m.id); order.push(m) }
   setHtml(el, `<div class="page-head">${projTile(p, 44)}<div class="grow"><h1 class="round">${esc(p.name)}</h1><div class="sub">${esc(tilde(p.path, S.home))} ${bees.length ? ` · ${plural(bees.length, 'bee')}` : ''}${run ? ` · ${run} working` : ''}</div></div>
-      <button class="btn" data-act="project-reveal" data-id="${p.id}">${ICON.finder}Finder</button><button class="btn icon" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="btn" data-act="project-hatch" data-id="${p.id}">${ICON.plus}New bee here</button><button class="btn primary" data-act="talk-new" data-id="${p.id}">${ICON.chat}New chat</button></div>
-    ${bees.length ? `<h2 class="ph2 round">Bees</h2><div class="grid">${cards}${S.agents.length < S.max ? `<button class="empty-slot" data-act="project-hatch" data-id="${p.id}">${ICON.plus}<span>Another bee in this folder</span></button>` : ''}</div>` : ''}
+      <button class="btn icon" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="btn" data-act="project-hatch" data-id="${p.id}">${ICON.plus}New bee here</button><button class="btn primary" data-act="talk-new" data-id="${p.id}">${ICON.chat}New chat</button></div>
+    ${order.length ? `<h2 class="ph2 round">Bees</h2><div class="aus pbees">${order.map(beeRow).join('')}</div>` : ''}
     ${spacesHtml(p, true)}
     <div class="pcols"><div>${projTalks(p)}${projNotes(p)}</div>
       <div>${projSkills(p)}
@@ -533,7 +535,7 @@ const spaceChats = x => (S.chats || []).filter(c => c.space === x.id).sort((p, q
 // In the project's page and tab: its workspaces
 function spacesHtml(p, page) {
   const list = spacesOf(p), rows = list.map(x => `<div class="ws-card" data-space="${x.id}"><button class="main" data-act="space-open" data-id="${x.id}">${ICON.branch}<span class="grow"><b class="ell">${esc(x.name)}</b><span class="sub ell">${esc(x.branch)}${x.link ? ` · ${x.link.kind === 'pr' ? 'PR' : 'issue'} #${x.link.number}` : ''}</span></span></button><span class="ags">${spaceChats(x).slice(0, 5).map(c => agentChip(c, 20)).join('')}</span><button class="btn sm icon ghost" data-act="space-more" data-id="${x.id}" title="More">${ICON.more}</button></div>`).join('')
-  const add = `<button class="btn sm ghost" data-act="space-new" data-id="${p.id}">${ICON.plus}New</button>`, none = `<button class="side-new" data-act="space-new" data-id="${p.id}">Work on something beside the main folder, on a branch of its own…</button>`
+  const add = `<button class="btn sm ghost" data-act="space-new" data-id="${p.id}">${ICON.plus}New</button>`, none = `<button class="side-new" data-act="space-new" data-id="${p.id}">${ICON.plus}New workspace, on a branch of its own</button>`
   return sec('Workspaces', rows || none, list.length ? add : '')
 }
 function spaceMenu(e, id) {
@@ -627,10 +629,10 @@ const BEE_ACT = {
   },
   'project-new': el => showCtx(under(el), [{ label: 'Open a folder…', icon: ICON.folder, run: () => BEE_ACT['project-folder']() }, { label: 'Clone from Git…', icon: ICON.cloudDown, run: () => askClone() }]),
   'project-folder': async () => { const p = await call('pickFolder'); if (typeof p !== 'string' || !p) return; const r = await call('projectAdd', p); if (r) projectChat(r.id) },
+  'clone-new': () => askClone(),
   'clone-drop': el => call('cloneDrop', el.dataset.id),
   'clone-again': el => { const c = (S.clones || []).find(x => x.id === el.dataset.id); if (c) askClone({ url: c.url, parent: c.parent }) },
   'project-hatch': el => { const p = projById(el.dataset.id); if (p) openHatch({ workspace: p.path }) },
-  'project-reveal': el => call('projectReveal', el.dataset.id),
   'project-more': el => { const r = el.getBoundingClientRect(); projectMenu({ clientX: r.right - 190, clientY: r.bottom + 4, preventDefault() {} }, el.dataset.id) },
   'out-item': el => { const x = OUT.items[+el.dataset.i]; if (x) x.kind === 'link' ? call('openLink', x.url) : call('openOutput', x.bee, x.abs, 'open') },
   'files-of': el => { OUT.bee = el.dataset.id; show('files') },

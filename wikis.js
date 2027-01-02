@@ -68,7 +68,7 @@ function wikiList() {
     const on = wk.id === w.id && !wk.found, busy = WK.now && WK.now.wiki === w.id
     return `<button class="wk-w${on && !wk.page && !wk.src ? ' on' : ''}" data-act="wk-open" data-id="${esc(w.id)}">${busy ? '<span class="spin"></span>' : ICON.book}<span class="grow ell">${esc(w.name)}</span>${w.open.length ? `<span class="need-n" title="For you to decide">${w.open.length}</span>` : ''}<span class="cnt">${w.pages.length || ''}</span></button>`
       + (on ? `<div class="wk-kids">${w.pages.map(p => `<button class="wk-k${wk.page === p.id ? ' on' : ''}" data-act="wk-go" data-p="${esc(p.id)}" title="${esc(p.about || p.title)}"><span class="ell">${esc(p.title)}</span></button>`).join('')}</div>` : '')
-  }).join('') + `<button class="side-new" data-act="wk-new">New wiki…</button>`
+  }).join('') + `<button class="side-new" data-act="wk-new">${ICON.plus}New wiki…</button>`
 }
 function jobRow(w, s) {
   const j = w.jobs[s.id], at = WK.now && WK.now.wiki === w.id && WK.now.source === s.id
@@ -183,7 +183,7 @@ function beeWiki(a) {
   }
   return sec(a.keeper ? 'The wikis' : 'It can use', has.map(row).join('') || '<div class="mute pad">None yet</div>', `<button class="lnk" data-act="view" data-view="wiki">All wikis</button>`)
     + (not.length ? sec('Not given to it', not.map(row).join('')) : '')
-    + `<div class="ps"><button class="side-new" data-act="wk-new"${a.keeper ? '' : ` data-bee-for="${a.id}"`}>${a.keeper ? 'New wiki…' : `New wiki only ${esc(a.name)} can use…`}</button></div>`
+    + `<div class="ps"><button class="side-new" data-act="wk-new"${a.keeper ? '' : ` data-bee-for="${a.id}"`}>${ICON.plus}${a.keeper ? 'New wiki…' : `New wiki only ${esc(a.name)} can use…`}</button></div>`
     + (a.keeper ? '' : `<div class="mute pad">What you ask is looked up here first, and its answer links the pages it used. Ask it to keep something, and ${esc((S.keeper || {}).name || 'the Librarian')} works it into the pages.</div>`)
 }
 async function wikiRules(w) {

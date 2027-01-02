@@ -12,7 +12,7 @@ function memoryEntry(e) {
   return n
 }
 // What Gardener did to a skill. One that is there opens from here
-const skillEntry = e => el('memline', `${ICON.sprout}<span class="grow ell"><b>${{ write: 'Wrote', change: 'Changed', give: 'Gave', remove: 'Removed' }[e.op]}</b> <span class="mk">${esc(e.name)}</span> ${e.op === 'remove' ? '' : `${esc(e.to)}: `}${esc(e.text)}</span>${e.op === 'remove' || !EMBED ? '' : `<button class="lnk" data-skill="${esc(e.name)}">Open</button>`}`)
+const skillEntry = e => el('memline', `${ICON.sprout}<span class="grow ell"><b>${{ write: 'Wrote', change: 'Changed', give: 'Gave', away: 'Put away', back: 'Brought back', remove: 'Removed' }[e.op]}</b> <span class="mk">${esc(e.name)}</span> ${!e.to ? '' : `${esc(e.to)}: `}${esc(e.text)}</span>${!e.to || !EMBED ? '' : `<button class="lnk" data-skill="${esc(e.name)}">Open</button>`}`)
 // In a project, without a bee: where it works, and what it knows
 function emptyTalk() {
   const sp = A.space && (S.spaces || []).find(x => x.id === A.space)
@@ -110,7 +110,7 @@ setInterval(() => { if (A && A.limit) renderLimit() }, 30000)
 
 const qOpen = () => { const t = $('#q-edit'); return t ? t.closest('[data-qid]').dataset.qid : '' }      // the card being edited, as it is on screen
 const HELD = { stopped: 'On hold since you stopped it', failed: 'On hold: the last round failed', restart: 'On hold since the restart' }
-const QWHY = { schedule: 'Scheduled run', event: 'Event', handoff: 'Relay', feedback: 'Review feedback', queen: 'From Queen', room: 'From a group', bee: 'From another bee', resume: 'Resume' }
+const QWHY = { schedule: 'Scheduled run', event: 'Event', handoff: 'Taken over from the bee before', feedback: 'Review feedback', queen: 'From Queen', room: 'From a group', bee: 'From another bee', resume: 'Resume' }
 function renderQueue() {
   const box = $('#queue'), list = A.queue || [], mine = list.filter(q => q.mine), rest = list.filter(q => !q.mine), now = mine.length && !A.qhold && onRound()
   const key = JSON.stringify([mine.map(q => [q.id, q.prompt]), rest.length, A.qhold, qEdit, now])

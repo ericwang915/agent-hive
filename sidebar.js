@@ -70,7 +70,7 @@ function renderBar() {
   setHtml($('#bar'), `<button data-act="view" data-view="dash" title="What the bees used today">Today <b>${fmtUsd(sp.usd)}</b>${max ? ` of $${max}` : ''}${sp.tok ? ` · ${fmtTok(sp.tok).replace(' tok', '')} tokens` : ''}</button>${useHtml()}<span class="grow"></span>
     ${need ? `<button class="hot" data-act="view" data-view="activity" title="What waits for you">${ICON.ask}${need} need${need === 1 ? 's' : ''} you</button>` : ''}
     ${run ? `<button data-act="view" data-view="activity" title="Your Mac stays awake while a bee works">${ICON.coffee}Awake</button>` : ''}
-    <button data-act="view" data-view="activity" title="Chats at work">${ICON.pulse}${run}</button><button data-act="view" data-view="autos" title="Schedules and automations that are on">${ICON.calendar}${sch}</button><button data-act="view" data-view="hive" title="Bees: ${S.agents.length} of ${S.max}">${ICON.hive}${S.agents.length}</button>`)
+    <button data-act="view" data-view="activity" title="Chats at work">${ICON.pulse}${run}<span class="w"> running</span></button><button data-act="view" data-view="autos" title="Schedules and automations that are on">${ICON.calendar}${sch}<span class="w"> scheduled</span></button><button data-act="view" data-view="hive" title="${S.agents.length} of at most ${S.max}">${ICON.hive}${S.agents.length}<span class="w"> bee${S.agents.length === 1 ? '' : 's'}</span></button>`)
   renderUse()
 }
 

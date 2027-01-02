@@ -146,7 +146,9 @@ label.check.off { opacity: .5; cursor: not-allowed }
 #editor .ed-ic { color: var(--green); display: flex } #editor .ed-ic .ic { width: 26px; height: 26px }
 #editor .dlg-foot .hint { font-size: 12px; color: var(--faint) }
 /* Settings page */
-#v-settings { max-width: 900px }
+#v-settings { max-width: 1100px }
+.set-two { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; align-items: start } .set-nav { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 1px } .set-nav .wk-w > .ic { width: 16px; height: 16px; margin: 0 3px; color: var(--mute) } .set-nav .wk-w.on > .ic { color: var(--ink) } .set-nav .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--clay) }
+@container (max-width: 760px) { .set-two { grid-template-columns: 1fr; gap: 14px } .set-nav { position: static; flex-flow: row wrap; gap: 4px } .set-nav .wk-w { width: auto; padding: 0 10px 0 6px } }
 .set-sec { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px 6px; margin-bottom: 14px }
 .set-sec h3 { margin: 0 0 2px; font-size: 14px }
 .set-sec .sub { font-size: 12.5px; color: var(--mute); line-height: 1.45; margin-top: 2px }
@@ -262,7 +264,7 @@ body.bee-drag .hx-link { pointer-events: none }
 .hx-page.narrow .hx-side { width: 100%; max-width: 420px; position: static }
 .hx-side .card { width: 100% }
 .hx-where { margin-top: 10px; font-size: 12px; color: var(--mute); text-align: center } .hx-where b { color: var(--ink); background: var(--clay-soft); border-radius: 999px; padding: 1px 8px; font-weight: 600 }
-.hx-hint { font-size: 11.5px; color: var(--faint); text-align: center; margin-top: 8px }
+.atable td:nth-child(-n+5) { white-space: nowrap } .hx-hint { text-wrap: balance; font-size: 11.5px; color: var(--faint); text-align: center; margin-top: 8px }
 .page-head .seg { flex: none }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-flow: row dense; gap: 18px; align-items: stretch }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0 }
@@ -280,7 +282,6 @@ body.bee-drag .hx-link { pointer-events: none }
 button.badge:hover { border-color: var(--line2); background: var(--line) }
 .badge .add { color: var(--green-ink) } .badge .del { color: var(--red-ink) }
 .badge.hot { background: color-mix(in srgb, var(--red-ink) 9%, var(--card)); border-color: color-mix(in srgb, var(--red-ink) 35%, var(--line)); color: var(--red-ink); font-weight: 600 }
-.dash-ctl select { height: 28px }
 .badge.approve { background: var(--pri); border-color: var(--pri); color: var(--on-pri); font-weight: 600 }
 .badge.approve i { width: 6px; height: 6px; border-radius: 50%; background: var(--on-pri) }
 .badge.rel { background: var(--team); border-color: var(--team-line); color: var(--team-ink) }
@@ -290,7 +291,7 @@ button.badge:hover { border-color: var(--line2); background: var(--line) }
 .meta .path { color: var(--faint); font-size: 11.5px }
 .meta .sched { color: var(--mute); white-space: nowrap; margin-left: auto; flex: none }
 .gitline { font-size: 12px; color: var(--mute); display: flex; align-items: center; gap: 5px; margin-top: -8px }
-.card-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 2px }
+.card-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 2px }
 .card-actions .sp { flex: 1 }
 .empty-slot { border: 1.5px dashed var(--line2); background: transparent; border-radius: 12px; min-height: 72px; color: var(--faint); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; font-size: 13px }
 .empty-slot:hover { border-color: var(--clay); color: var(--clay-ink); background: var(--clay-soft) }
@@ -367,10 +368,9 @@ dialog::backdrop { background: rgba(38, 33, 26, .42) }
 
 /* ── Dashboard ── */
 .dash-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--mute) }
-.dash-ctl input[type=number] { width: 78px }
 /* Five across when there is room, fewer per line when not; the 1px gaps are the dividers */
 .kpis { display: flex; flex-wrap: wrap; gap: 1px; margin-bottom: 18px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
-.kpi { flex: 1 1 128px; padding: 14px 18px; min-width: 0; background: var(--card) }
+.kpi { flex: 1 1 96px; padding: 14px 14px; min-width: 0; background: var(--card) }
 .kpi .k { font-size: 12px; color: var(--mute) }
 .kpi .v { font: 800 20px/1.25 var(--round); margin-top: 3px; font-variant-numeric: tabular-nums }
 .kpi .v small { font-size: 13px; color: var(--mute); font-weight: 600 }
@@ -414,25 +414,18 @@ dialog::backdrop { background: rgba(38, 33, 26, .42) }
 .night > .btn, .wk-sense > .btn { flex: none }
 .night .when { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; border: 1px solid var(--line2); border-radius: 8px; padding: 0 8px 0 12px; font-size: 13px; color: var(--ink2) }
 .night .when input { border: 0; padding: 0; min-height: 0; height: 28px; background: transparent; font-size: 13px }
-.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px }
-.sgrid .skill.wide { grid-column: 1 / -1 }   /* a skill being read or edited takes the whole row, so its neighbours keep their size */
-.sgrid .skill > .acts { margin: auto -7px 0 -9px }          /* the words of the buttons stand under the words above them */
-.skill, .mem { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 0 }
-.skill .top, .mem .top { display: flex; align-items: center; gap: 8px }
-.skill .top .ic { color: var(--green) }
+.mem { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 0 }
+.mem .top { display: flex; align-items: center; gap: 8px }
 /* An opened card: its top bar stays in view while the card scrolls by, with Collapse on the right */
 /* z-index above the window's drag strip (5), which would otherwise swallow the click once the bar is stuck at the top */
-.skill.open .top, .mem.open .top { position: sticky; top: 0; z-index: 6; -webkit-app-region: no-drag; background: var(--card); margin: -14px -16px 0; padding: 10px 12px 10px 16px; border-radius: 12px 12px 0 0 }
+.mem.open .top { position: sticky; top: 0; z-index: 6; -webkit-app-region: no-drag; background: var(--card); margin: -14px -16px 0; padding: 10px 12px 10px 16px; border-radius: 12px 12px 0 0 }
 .mem .top b { white-space: nowrap }
 .btn.fold { flex: none; gap: 4px; padding-right: 7px } .btn.fold svg { width: 13px; height: 13px }
-.skill .nm { font: 600 13.5px var(--mono) }
-.skill .desc { color: var(--ink2); font-size: 13px; line-height: 19px }
-.sgrid .skill:not(.wide) .desc { height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }          /* every card is as tall as the next one; the whole text is in View */
-.skill .body, .mem .body { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px }
+.mem .body { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px }
 .mem .body.clip { max-height: 190px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent) }
-.skill textarea, .mem textarea { font: 12px/1.55 var(--mono); min-height: 220px }
-.skill .acts, .mem .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
-.skill .acts .sp, .mem .acts .sp { flex: 1 }
+.mem textarea { font: 12px/1.55 var(--mono); min-height: 220px }
+.mem .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.mem .acts .sp { flex: 1 }
 
 #group { width: min(480px, 92vw) }
 #group form { display: flex; flex-direction: column; max-height: 88vh }
@@ -604,7 +597,7 @@ dialog::backdrop { background: rgba(38, 33, 26, .42) }
 .found-row .sn i, #palette .item .sn i { font-style: normal; color: var(--faint) }
 .found-row .ago { font-size: 11.5px; color: var(--faint); flex: none }
 #palette .found-h { padding: 10px 10px 3px }
-.skill.flash, .mem.flash { box-shadow: 0 0 0 2px var(--honey); transition: box-shadow .2s }
+.au.flash, .mem.flash { box-shadow: 0 0 0 2px var(--honey); transition: box-shadow .2s }
 #palette .none { padding: 16px; color: var(--mute); text-align: center }
 
 /* ══════════ A bee's page. The panel itself is in shell.css ══════════ */
@@ -622,7 +615,6 @@ dialog::backdrop { background: rgba(38, 33, 26, .42) }
 .sw { flex: none; position: relative; width: 30px; height: 18px; cursor: pointer } .sw input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100% }
 .sw i { position: absolute; inset: 0; border-radius: 999px; background: var(--track); transition: background .15s; pointer-events: none } .sw i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0, 0, 0, .25) }
 .sw input:checked + i { background: var(--clay) } .sw input:checked + i::after { transform: translateX(12px) } .sw input:focus-visible + i { outline: 2px solid var(--acc); outline-offset: 2px }
-.skill .who { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; background: var(--soft); color: var(--mute) } .skill .who.some { background: var(--act); color: var(--ink) }
 .scope-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; max-height: 200px; overflow-y: auto } .scope-list > div { display: flex; flex-direction: column; gap: 4px; min-width: 0 } .scope-list .g-row { padding: 4px 9px }
 #scope + #skill-text { min-height: min(42vh, 400px) }
 
@@ -673,7 +665,17 @@ dialog::backdrop { background: rgba(38, 33, 26, .42) }
 .au.off .main { opacity: .55 } .au .nx { flex: none; width: 132px; font-size: 12.5px; color: var(--mute) } .au .ls { flex: none; width: 112px } .runst { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute) } .runst.ok { color: var(--green-ink) } .runst.bad { color: var(--red-ink) }
 .au-b { padding: 2px 16px 14px 54px; font-size: 13px } .au-p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; background: var(--soft); border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; max-height: 180px; overflow-y: auto } .au-t { font-size: 12.5px; font-weight: 600; color: var(--mute); margin: 12px 0 2px } .au-r { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 30px; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13px } button.au-r:hover { background: var(--soft) } .au-r .w { flex: none; width: 120px; color: var(--mute) } .au-r .runst { flex: none; width: 116px }
 .au-cap { margin: 24px 0 8px 2px; font-size: 12.5px; font-weight: 600; color: var(--mute) } .page-head + .au-cap { margin-top: 0 }
+/* The Skills page: every row as tall as the next one, and the columns under each other */
+.sku .au-h { min-height: 58px; padding-left: 12px } .sku .main .t { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green-ink) } .sku .main .t .ic { width: 17px; height: 17px }
+.sku span.main { display: flex; flex: 1; min-width: 0; align-items: center; gap: 11px } .sku .main .grow { min-width: 0 } .sku .nx > span, .sku .us > span { display: block; line-height: 17px } .au .us { flex: none; width: 116px; font-size: 12.5px; color: var(--mute) }
+.sku .tagn { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font: 600 11px/16px var(--sans); background: var(--act); color: var(--ink) } .sku .au-b { padding-left: 57px } .sku.open .sub { white-space: normal } .sku .why { margin: 4px 0 10px; color: var(--ink2) } .sku .au-b .body { border-top: 1px solid var(--line); padding-top: 10px }
+.au-cap span { margin-left: 8px; font-weight: 400 } .night + .au-cap { margin-top: 0 }
 /* something to start from: a row like the ones above, which opens the form filled in */
+/* The first page of a new hive: where to start, and the CLIs on this Mac */
+#v-hive.first :is(#hive-view, .search, .queen-card, .chips) { display: none } .begin { max-width: 860px } .begin > .au-cap:first-child { margin-top: 4px } .au-i.cli:hover { background: transparent } .au-i.cli b { color: var(--ink) } .au-i.cli code { display: block; font-size: 12px; color: var(--ink2); user-select: text } .au-i.cli .ok { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--green-ink) } .au-i.cli .ok .ic { width: 14px; height: 14px } .begin .again { margin: 12px 0 0 } .more-cli { margin-top: 10px } .more-cli summary { padding: 4px 2px; font-size: 12.5px; color: var(--mute); cursor: pointer } .more-cli[open] summary { margin-bottom: 6px }
+/* The bees of a project, in rows */
+.pbees .au-h { min-height: 58px; padding-left: 12px } .pbees .st { flex: none; width: 104px } .pbees .acts { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 2px; min-width: 168px } @media (max-width: 1080px) { .pbees .acts { min-width: 0 } .pbees .st { width: auto } }
+#tip { position: fixed; inset: auto; margin: 0; max-width: 340px; padding: 5px 9px; border: 0; border-radius: 7px; background: var(--ink); color: var(--bg); font: 500 12px/16px var(--sans); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .18) }
 .au-i { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 16px 9px 12px; border: 0; background: transparent; text-align: left } .au-i + .au-i { border-top: 1px solid var(--line) } .au-i:hover:enabled { background: var(--hov) } .au-i:disabled { opacity: .55 }
 .au-i .t { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 82%, var(--ink)) } .au-i .t .ic { width: 17px; height: 17px }
 .au-i .grow { min-width: 0 } .au-i b { display: block; font-size: 14px; font-weight: 600 } .au-i .sub { display: block; font-size: 12.5px; color: var(--mute) } .au-i .w { flex: none; font-size: 12.5px; color: var(--mute) } .au-i > .ic { flex: none; width: 15px; height: 15px; color: var(--faint) } .au-i:hover:enabled > .ic { color: var(--clay-ink) }
@@ -710,8 +712,6 @@ details.more > summary { cursor: pointer; color: var(--mute); font-size: 13px; p
   dialog::backdrop { background: rgba(0, 0, 0, .55) }
   #toast.err { background: #7A2E28; color: #fff }
 }
-#v-dash .page-head > .grow { flex: 1 0 auto }
-#d-compact { width: 56px !important }
 
 .mcp-box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px }
 .mcp-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; max-height: 190px; overflow-y: auto }
