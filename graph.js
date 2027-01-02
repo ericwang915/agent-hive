@@ -154,7 +154,7 @@ const GRAPH = (() => {
     tipEl.hidden = true; el.style.cursor = 'grab'; colours(g); listen(g); size(g)
     g.watch = new ResizeObserver(() => size(g)); g.watch.observe(el)
   }
-  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (on) { colours(on); again(on) } })
+  if (typeof window !== 'undefined') window.addEventListener('hive-theme', () => { if (on) { colours(on); again(on) } })
   return {
     settle, place, show,
     off: () => { if (on) { on.watch.disconnect(); on = null } },

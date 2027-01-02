@@ -188,6 +188,7 @@ function addEntry(e, live) {
       break
     }
     case 'memory': node = memoryEntry(e); break
+    case 'shell': node = shellNode(e); if (live && sent[sent.length - 1] !== '!' + e.text) sent.push('!' + e.text); break
     case 'ask': node = el('sys q-asked', `Asked you: ${esc(e.text)}`); break
     case 'answer': { const { text, files } = attsOf(e.text); node = el('step user', `${attsHtml(files)}<div class="u-box">${esc(text)}</div>`); node._text = text; break }
     case 'limit': node = el('sys', `Usage limit reached. ${e.guess ? 'It did not say until when' : `It is over ${esc(midText(new Date(e.until)))}`}`); node.title = e.text || ''; break
@@ -355,7 +356,9 @@ function moreMenu(x, y) {
   const n = A.changes && A.changes.files, go = (label, icon, t, key) => ({ label, icon: ICON[icon], key, run: () => setTab(t) })
   popMenu(x, y, [
     go(`Changes${n ? ` (${n})` : ''}`, 'branch', 'changes', EMBED ? '' : '⌘2'), go('Files', 'files', 'files', EMBED ? '' : '⌘3'), go('Media', 'image', 'media', EMBED ? '' : '⌘4'), { label: 'Terminal', icon: ICON.terminal, key: '⌃`', run: () => toggleTerm() }, null,
-    { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, ...((find1(beeId1()) || {}).keeper ? [] : [{ label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) }]),
+    { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, null,
+    { label: 'Copy the chat as Markdown', icon: ICON.copy, run: async () => { if (await call('chatText', ID, 'copy')) toast('Copied') } }, { label: 'Save the chat as a file…', icon: ICON.down, run: async () => { const r = await call('chatText', ID); if (r && !r.no) toast('Saved') } }, null,
+     ...((find1(beeId1()) || {}).keeper ? [] : [{ label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) }]),
     ...(A.status === 'running' ? [null, { label: 'Pause', icon: ICON.pause, run: () => act('pause') }] : []), ...(['running', 'paused', 'setup'].includes(A.status) ? [...(A.status === 'running' ? [] : [null]), { label: 'Stop', icon: ICON.stop, danger: true, run: () => act('stop') }] : []),
   ])
 }
@@ -815,21 +818,36 @@ function updSend() {
   const empty = !input.value.trim() && !atts.length, busy = onRound()
   const s = $('#send'), stop = empty && busy
   s.className = stop ? 'stop' : ''
-  s.title = stop ? 'Stop' : busy && !hears() ? 'Queue it for after this round (⌘↩ sends it now)' : 'Send'
+  s.title = stop ? 'Stop' : busy && !hears() ? `Queue it for after this round (${keysFor().now} sends it now)` : `Send (${keysFor().send})`
   s.disabled = empty && !busy || A.status === 'setup'
   const html = stop ? ICON.stop : ICON.send
   if (s._h !== html) { s._h = html; s.innerHTML = html }
 }
+const keysFor = () => (S.settings.enterLine ? { send: '⌘↩', now: '⇧⌘↩' } : { send: '↩', now: '⌘↩' })
 async function send(now) {
   const text = input.value.trim()
   if (!text && !atts.length) { const q = now && onRound() && (A.queue || []).find(x => x.mine); if (q) qDo('now', q.id); return }
   if (A.status === 'setup') return toast('Still setting up the repo')
   if (text.startsWith('/') && !text.includes('\n') && runSlash(text)) return
+  if (isBang(text)) return runBang(text.slice(1).trim())
   const full = (text || 'Take a look at these attachments.') + (atts.length ? ATT_MARK + atts.map(a => '- ' + a.path).join('\n') : '')
   input.value = ''; atts = []; renderAtts(); grow(); hideSlash(); men = null; histAt = -1; keepDraft()
   await act('run', full, { relay: !!(A.chatRelay && isLead()), now: !!now })
 }
 $('#send').addEventListener('click', () => { if ($('#send').classList.contains('stop')) act('stop'); else send() })
+
+// "! npm test": a command of the user's own, run in the folder of this chat. The bee reads what came out with the next message
+const isBang = text => /^![ \t]*[^\s!]/.test(text) && !text.includes('\n') && !atts.length
+async function runBang(cmd) {
+  input.value = ''; grow(); hideSlash(); men = null; histAt = -1; keepDraft(); updSend()
+  const n = shellNode({ text: cmd, wait: true })
+  $('#empty') && $('#empty').remove()
+  tl.appendChild(n); toBottom()
+  const r = await hive.call('bang', ID, cmd)
+  n.remove()
+  if (r && r.error) { toast(r.error, 'err'); if (!input.value) putText('!' + cmd) }
+}
+const shellNode = e => el('step sh', `<div class="sh-h">${e.wait ? '<i class="spin"></i>' : ICON.terminal}<code>${esc(e.text)}</code><span>${e.wait ? '' : [e.code ? (e.late ? 'stopped after 2 minutes' : `exit ${e.code}`) : '', e.ms > 1500 ? fmtDur(e.ms) : ''].filter(Boolean).join(' · ')}</span></div>${e.out ? `<pre${e.code ? ' class="bad"' : ''}>${esc(e.out)}</pre>` : ''}`)
 
 // Compaction is Claude Code's own /compact, run on the bee's session
 function compact(note) {
@@ -937,15 +955,15 @@ input.addEventListener('keydown', e => {
   }
   if (e.key === 'ArrowUp' && (!input.value || histAt >= 0) && history(1)) return e.preventDefault()
   if (e.key === 'ArrowDown' && histAt >= 0 && history(-1)) return e.preventDefault()
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.metaKey) }
+  if (e.key === 'Enter') { const does = onEnter(e, S.settings.enterLine); if (does) send(does === 'now') }
 })
 
 document.addEventListener('click', () => { toggleModelMenu(false); togglePermMenu(false) })          // the model menu: picker.js
 
 $('#relay-toggle').addEventListener('click', () => act('chatRelay', '', { on: !A.chatRelay }))
 
-const PERM = { plan: 'Plan', ask: 'Ask', safe: 'Auto-edit', full: 'Allow all' }
-const PERM_ICON = { plan: 'list', ask: 'ask', safe: 'edit', full: 'shield' }
+const PERM = { plan: 'Plan', ask: 'Ask', safe: 'Auto-edit', auto: 'Auto', full: 'Allow all' }
+const PERM_ICON = { plan: 'list', ask: 'ask', safe: 'edit', auto: 'zap', full: 'shield' }
 const permNow = () => permAs(eng(), A.permission)
 function togglePermMenu(open = $('#perm-menu').hidden) {
   const m = $('#perm-menu')
@@ -958,7 +976,7 @@ $('#perm').addEventListener('click', e => { e.stopPropagation(); togglePermMenu(
 $('#perm-menu').addEventListener('click', e => { const b = e.target.closest('[data-pm]'); if (b) call('setPermission', ID, b.dataset.pm) })
 // Shift-Tab steps through the modes that still ask or plan; Allow all is only reachable from the menu
 function cyclePerm() {
-  const ring = ['ask', 'safe', 'plan'].filter(k => permsOf(eng()).includes(k)), i = ring.indexOf(permNow())
+  const ring = ['ask', 'safe', 'auto', 'plan'].filter(k => permsOf(eng()).includes(k)), i = ring.indexOf(permNow())
   if (ring.length < 2) return
   call('setPermission', ID, ring[(i + 1) % ring.length])
 }
@@ -983,7 +1001,8 @@ function renderFoot() {
   const q = A.queue ? A.queue.filter(x => !x.mine).length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
   $('#hint').textContent = mate && A.status !== 'running' ? `${mate.name} is using this folder; your message will queue${q ? ` (${q})` : ''}`
     : hears() ? 'It waits for you: what you send reaches it right away'
-    : A.status === 'running' ? (input.value.trim() ? '↩ queues it · ⌘↩ sends it now' : (A.queue || []).some(x => x.mine) ? '⌘↩ interrupts and sends what is queued' : 'What you send now waits for this round')
+    : isBang(input.value.trim()) ? `${keysFor().send} runs it in this folder; ${A.name} reads what comes out with your next message`
+    : A.status === 'running' ? (input.value.trim() ? `${keysFor().send} queues it · ${keysFor().now} sends it now` : (A.queue || []).some(x => x.mine) ? `${keysFor().now} interrupts and sends what is queued` : 'What you send now waits for this round')
     : A.status === 'paused' ? 'Paused'
     : A.status === 'setup' ? 'Setting up the repo…'
     : lead ? (A.chatRelay ? `Hands off to ${next} when done` : 'Chat only, no handoff')
@@ -1016,7 +1035,8 @@ document.addEventListener('click', e => {
   }
 })
 document.addEventListener('keydown', e => {
-  if (EMBED && e.metaKey && !e.shiftKey && /^[kjnti1-9]$/.test(e.key)) { e.preventDefault(); return parent.postMessage({ hive: 'key', key: e.key }, '*') }      // the main window's own shortcuts
+  if (EMBED && e.metaKey && !e.shiftKey && /^[kjnti1-9]$/.test(e.key)) { e.preventDefault(); return parent.postMessage({ hive: 'key', key: e.key }, '*') }
+  if (EMBED && e.metaKey && e.shiftKey && /^[ta]$/i.test(e.key)) { e.preventDefault(); return parent.postMessage({ hive: 'key', key: e.key.toUpperCase(), shift: true }, '*') }      // the main window's own shortcuts
   if (e.metaKey && e.key === '1') { e.preventDefault(); setTab('chat') }
   if (e.metaKey && e.key === '2') { e.preventDefault(); setTab('changes') }
   if (e.metaKey && e.key === '3') { e.preventDefault(); setTab('files') }
@@ -1130,8 +1150,8 @@ $('#media').addEventListener('click', e => {
 // Shells in the bee's folder, under the conversation. Hiding the panel keeps them running; closing a tab ends that shell
 const T = { list: [], cur: '', timer: 0 }
 const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
-const termTheme = () => ({ background: cssVar('--c-box'), foreground: cssVar('--c-text'), cursor: cssVar('--c-text'), cursorAccent: cssVar('--c-box'), selectionBackground: 'rgba(217, 119, 87, .3)',
-  green: cssVar('--c-ok'), yellow: cssVar('--c-wait'), red: cssVar('--c-err'), magenta: cssVar('--c-relay-ink'), brightBlack: cssVar('--c-faint') })
+const termTheme = () => ({ background: cssVar('--c-box'), foreground: cssVar('--c-text'), cursor: cssVar('--c-text'), cursorAccent: cssVar('--c-box'), selectionBackground: cssVar('--act'),
+  green: cssVar('--c-ok'), yellow: cssVar('--c-wait'), red: cssVar('--c-err'), magenta: cssVar('--c-relay-ink'), brightBlack: cssVar('--c-faint'), ...THEME.term(THEME.now()) })
 const curTerm = () => T.list.find(t => t.tid === T.cur)
 function fitTerm() {
   const t = curTerm()
@@ -1141,7 +1161,7 @@ function fitTerm() {
 }
 function addTerm(tid, title, buf) {
   const el = document.createElement('div'); el.className = 'tx'; $('#t-scr').appendChild(el)
-  const x = new Terminal({ fontFamily: '"JetBrains Mono", Menlo, monospace', fontSize: 12.5, lineHeight: 1.25, cursorBlink: true, scrollback: 5000, macOptionIsMeta: true, theme: termTheme(), allowProposedApi: false })
+  const x = new Terminal({ fontFamily: '"JetBrains Mono", Menlo, monospace', fontSize: 12.5, lineHeight: 1.25, cursorBlink: true, scrollback: 5000, macOptionIsMeta: true, theme: termTheme(), minimumContrastRatio: 4.5, allowProposedApi: false })
   const fit = new FitAddon.FitAddon(); x.loadAddon(fit); x.open(el)
   x.attachCustomKeyEventHandler(e => !(e.ctrlKey && e.code === 'Backquote'))          // ⌃` is ours: it hides the panel
   x.onData(d => hive.call('termWrite', ID, tid, d))
@@ -1222,7 +1242,8 @@ async function restoreTerms() {
     addEventListener('mousemove', move); addEventListener('mouseup', up)
   })
   new ResizeObserver(() => fitTerm()).observe($('#t-scr'))
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const t of T.list) t.x.options.theme = termTheme() })
+  hive.on('look', o => THEME.set(o))
+  window.addEventListener('hive-theme', () => { for (const t of T.list) t.x.options.theme = termTheme() })
   $('#term .tbar').addEventListener('click', e => {
     const x = e.target.closest('[data-tx]'), tt = e.target.closest('[data-tt]'), b = (e.target.closest('[data-t]') || { dataset: {} }).dataset.t
     if (x) return void hive.call('termClose', ID, x.dataset.tx).then(() => dropTerm(x.dataset.tx))
@@ -1246,11 +1267,12 @@ async function restoreTerms() {
 let stale = false
 const away = () => EMBED && !document.body.offsetWidth          // the width of the window itself stays what it was
 new ResizeObserver(() => { if (stale && !away()) { stale = false; renderAll(); if (tab === 'changes' && changesData) renderChanges() } }).observe(document.documentElement)
+const wrapCode = () => document.body.classList.toggle('wrap', !!S.settings.wrapCode)
 async function boot() {
   if (typeof hive === 'undefined') { if (!sessionStorage.getItem('again')) { sessionStorage.setItem('again', '1'); location.reload() } return }      // the frame was reached into while it loaded: load it once more
   sessionStorage.removeItem('again')
   S = await hive.call('init')
-  addSkins(S.skins); setSkin(S.settings.skin)
+  addSkins(S.skins); setSkin(S.settings.skin); wrapCode()
   takeBees(S, S)
   A = find1(ID)
   if (!A) { document.documentElement.classList.add('up'); document.body.innerHTML = '<div class="note" style="padding:80px;text-align:center">This chat is gone</div>'; return }
@@ -1282,6 +1304,7 @@ async function boot() {
   })
   hive.on('engines', list => { S.engines = list; drawPill(); menuNews() })
   for (const k of ['tasks', 'spaces', 'projects']) hive.on(k, v => { S[k] = v; renderAll() })
+  hive.on('settings', st => { S.settings = st; wrapCode(); if (!away()) renderFoot() })
   hive.on('log-changed', id => { if (id === ID) reloadLog() })
   hive.on('entry', ({ id, entry }) => { if (id === ID) addEntry(entry, true) })
   hive.on('partial', p => { if (p.id === ID) setLive(p.end ? null : p) })

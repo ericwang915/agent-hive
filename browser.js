@@ -27,6 +27,8 @@ module.exports = deps => {
     UA = ses.getUserAgent().replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+(?= (Chrome|Safari)\/)/gi, '')          // sites turn away what they do not know
     PHONE = UA.replace(/\([^)]*\)/, '(Linux; Android 14; Pixel 8)').replace(/ Safari\//, ' Mobile Safari/')
     ses.setUserAgent(UA)
+    // a server on this Mac signs its own certificate (https://localhost:3000): nobody sits in between, so it is taken as it is
+    ses.setCertificateVerifyProc((req, cb) => cb(/^(localhost|[\w.-]+\.localhost|127(\.\d+){3}|\[?::1\]?)$/i.test(req.hostname) ? 0 : -3))
     const may = p => p === 'clipboard-sanitized-write' || p === 'fullscreen'
     ses.setPermissionRequestHandler((wc, p, cb) => cb(may(p)))
     ses.setPermissionCheckHandler((wc, p) => may(p))

@@ -100,13 +100,19 @@ module.exports = h => {
     if (schedule.mode === 'manual') throw new Error('Pick when it runs')
     return { label: label || titleFrom(prompt), prompt, schedule, where: c.where === 'home' ? 'home' : 'new' }
   }
+  // The model its runs are on, of the CLI the bee has now. Nothing chosen: as the bee
+  function withOf(c, bee) {
+    const model = String(c.model || '').trim(), effort = String(c.effort || ''), e = core.ENGINES[bee.engine] || {}
+    if (!core.validModel(model) || model.length > 80) throw new Error('Invalid model name')
+    return { engine: bee.engine, model, effort: (e.efforts || []).includes(effort) ? effort : '' }
+  }
   function autoSave(c, by) {
     const old = c.id ? autoById(c.id) : null, bee = h.byId(old ? old.bee : c.bee)
     if (!bee) throw new Error('Pick the bee that does this')
     if (!old && S().autos.filter(x => x.bee === bee.id).length >= 30) throw new Error(`${bee.name} has 30 automations already`)
     const f = autoFields(c, bee), same = old && JSON.stringify(old.schedule) === JSON.stringify(f.schedule)
     // a check is a shell command, so only the user can set one: by is set when a bee writes the automation
-    const more = by ? {} : { precheck: String(c.precheck || '').trim().slice(0, 1000), grace: Math.max(0, Math.min(10080, Math.round(+c.grace >= 0 ? +c.grace : 720))) }
+    const more = by ? {} : { precheck: String(c.precheck || '').trim().slice(0, 1000), grace: Math.max(0, Math.min(10080, Math.round(+c.grace >= 0 ? +c.grace : 720))), ...withOf(c, bee) }
     const x = old || h.asChat(bee, { id: 'a' + uid(), bee: bee.id, on: true, runs: [], precheck: '', grace: 720, by: by || '', createdAt: Date.now() })
     const fired = old && !same && old.schedule.mode === 'adhoc' && new Date(old.schedule.at) <= new Date()      // it ran once and switched itself off: a new time switches it on again
     Object.assign(x, f, more, fired ? { on: true } : {}, typeof c.on === 'boolean' ? { on: c.on } : {})
@@ -164,6 +170,7 @@ module.exports = h => {
     let c = bee
     if (x.where !== 'home') {
       c = h.newChat(bee, { kind: 'auto', auto: x.id, title: x.label, ...(Object.hasOwn(x, 'permission') ? { permission: rights(x, bee) } : {}) })
+      if (x.engine === bee.engine && (x.model || x.effort)) try { h.setModel(c, { model: x.model || bee.model, effort: x.effort || (x.model ? '' : bee.effort), ultra: !x.model && !x.effort && bee.ultra }) } catch {}
       const old = S().chats.filter(k => k.auto === x.id && k !== c).sort((p, q) => chatAt(q) - chatAt(p)).slice(RUNS - 1)
       for (const k of old) if (h.spare(k) && (k.ctx || {}).why !== 'chat') h.chatDelete(k)      // one the user went on talking in stays
     }
@@ -172,13 +179,15 @@ module.exports = h => {
     if (!going(c.id)) { rec.st = 'error'; rec.text = c.status === 'error' ? 'It could not start' : 'It did not start (the budget for today is used up)'; autosPush() }
   }
   function autoTick(now = new Date()) {
+    let caught = 0                                        // after a night with the lid closed: two at a time, not all at once
     for (const x of S().autos) for (const r of x.runs || []) if (r.st === 'running' && !going(r.chat)) { r.st = 'stopped'; autosPush() }      // it ended without a round that says so
     for (const x of [...S().autos]) {
       if (!x.on || !h.byId(x.bee)) continue
       const due = lastDue(x.schedule, now), key = due && due.key
       if (!key || key === x.lastSchedKey || (/^\d/.test(key) && key < x.lastSchedKey)) continue      // earlier than the last one: the clock was set back, or the Mac flew west
-      x.lastSchedKey = key
       const late = Math.round((now - due.at) / 60000)
+      if (late > 5 && !(x.grace > 0 && late > x.grace) && ++caught > 2) continue      // on the next tick
+      x.lastSchedKey = key
       if (x.schedule.mode === 'adhoc') x.on = false
       autoRun(x, x.grace > 0 && late > x.grace ? { late: late >= 120 ? `${Math.round(late / 60)} hours` : `${late} minutes` } : {})
     }
@@ -213,7 +222,7 @@ module.exports = h => {
   }
 
   // ───────── Asking and handing work to another bee ─────────
-  const DEEP = 2, ORDER = ['plan', 'ask', 'safe', 'full']
+  const DEEP = 2, ORDER = ['plan', 'ask', 'safe', 'auto', 'full']
   // the work of one bee never runs with more rights than the bee it came from has
   const rights = (a, b) => ORDER[Math.min(ORDER.indexOf(a.permission), ORDER.indexOf(b.permission))] || 'safe'
   const answers = new Map()                               // chat id → resolve({ok, text})
@@ -430,6 +439,13 @@ module.exports = h => {
   // ───────── Workspaces ─────────
   const spacesPush = () => { h.save(); h.send('spaces', S().spaces) }
   const spaceById = id => { const s = S().spaces.find(x => x.id === id); if (!s) throw new Error('This workspace no longer exists'); return s }
+  // A branch that is only behind its origin: work starts from the origin, not from where this Mac last left it. Offline, or with no origin, it is taken as it is here
+  async function fresh(top, b) {
+    if (!tryGit(top, ['remote', 'get-url', 'origin'])) return b
+    try { await h.pexec('git', ['fetch', 'origin', `+refs/heads/${b}:refs/remotes/origin/${b}`], top, 20000) } catch { return b }
+    const far = `origin/${b}`
+    return tryGit(top, ['merge-base', '--is-ancestor', b, far]) !== null && tryGit(top, ['rev-list', '--count', `${b}..${far}`]) !== '0' ? far : b
+  }
   async function spaceNew(o) {
     const p = h.needProject(o.project), info = repoInfo(p.path), bee = o.bee ? h.byId(o.bee) : null, name = cut(o.name, 60)
     if (!info) throw new Error('This project is not a git repo, so it has only its one folder')
@@ -448,13 +464,14 @@ module.exports = h => {
     tryGit(info.top, ['worktree', 'prune'])
     let from = 'HEAD', off = ''
     if (link && link.kind === 'pr') { await h.pexec('git', ['fetch', 'origin', `pull/${link.number}/head`], info.top); from = 'FETCH_HEAD'; if (!o.branch) branch = `pr-${link.number}` }
-    else if (base) { from = off = base; if (!tryGit(info.top, ['rev-parse', '--verify', '-q', base])) { await h.pexec('git', ['fetch', 'origin', base], info.top); from = 'FETCH_HEAD'; off = `origin/${base}` } }
+    else if (!base || has(base)) { const b = base || tryGit(info.top, ['symbolic-ref', '--short', '-q', 'HEAD']); if (b) from = off = await fresh(info.top, b) }
+    else { from = off = base; if (!tryGit(info.top, ['rev-parse', '--verify', '-q', base])) { await h.pexec('git', ['fetch', 'origin', base], info.top); from = 'FETCH_HEAD'; off = `origin/${base}` } }
     if (has(branch)) { if (o.branch && !link) from = ''; else { let k = 2; while (has(`${branch}-${k}`)) k++; branch = `${branch}-${k}` } }
     await h.pexec('git', from ? ['worktree', 'add', '-b', branch, dir, from] : ['worktree', 'add', dir, branch], info.top)
     const s = { id: 'w' + uid(), project: p.id, name, branch, path: dir, base: off || tryGit(info.top, ['symbolic-ref', '--short', '-q', 'HEAD']) || '', createdAt: Date.now(), ...(link ? { link } : {}) }
     S().spaces.push(s); spacesPush()
     const c = spaceChat(s, bee, name)
-    h.log(c, { role: 'system', text: `New workspace on the branch ${branch}` })
+    h.log(c, { role: 'system', text: `New workspace on the branch ${branch}${/^origin\//.test(off) && from ? `, from ${off} as it is now` : ''}` })
     s.todo = { chat: c.id, first: String(o.first || '').trim() }
     spaceUp(s)
     return { id: s.id, chat: c.id }
@@ -506,13 +523,15 @@ module.exports = h => {
     ghCache.set(k, { at: Date.now(), items })
     return items
   }
+  // A check that ran again is listed once per run: only the latest of each name says how it stands now
+  const latest = l => { const by = new Map(); for (const c of l) { const k = `${c.workflowName || ''}|${c.name || c.context}`, at = x => Date.parse(x.startedAt || x.completedAt || x.createdAt || 0) || 0, was = by.get(k); if (!was || at(c) >= at(was)) by.set(k, c) } return [...by.values()] }
   const checkOf = c => { const st = String(c.conclusion || c.state || c.status || '').toUpperCase(); return { name: cut(c.name || c.context, 100), link: c.detailsUrl || c.targetUrl || '', st: ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(st) ? 'ok' : ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(st) ? 'bad' : 'wait' } }
   async function prStatus(a) {
     const dir = h.dirOf(a)
     if (!repoInfo(dir) || !core.onPath('gh') || !tryGit(dir, ['remote', 'get-url', 'origin'])) return { none: true }
     let o
     try { o = JSON.parse(await gh(['pr', 'view', '--json', 'number,title,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup'], dir)) } catch { return { none: true } }
-    return { number: o.number, title: o.title, url: o.url, state: o.isDraft && o.state === 'OPEN' ? 'DRAFT' : o.state, conflict: o.mergeable === 'CONFLICTING', review: o.reviewDecision || '', checks: (o.statusCheckRollup || []).map(checkOf) }
+    return { number: o.number, title: o.title, url: o.url, state: o.isDraft && o.state === 'OPEN' ? 'DRAFT' : o.state, conflict: o.mergeable === 'CONFLICTING', review: o.reviewDecision || '', checks: latest(o.statusCheckRollup || []).map(checkOf) }
   }
   async function fixChecks(a) {
     const pr = await prStatus(a), bad = (pr.checks || []).filter(c => c.st === 'bad').slice(0, 5), dir = h.dirOf(a)
@@ -608,6 +627,6 @@ module.exports = h => {
     if (S().ideas.length !== was) ideasPush()
   }
 
-  return { tool, acts, ask, answer, closeAsks, over, autoGoing, limitHit, limitSet, limitGo, after, gone, tick, spacesUp, autoTick, autoRun, autoSave, autoSet, autoById, taskAdd, taskSet, taskDrop, taskStart, memUndo, remember, look, ideaDo, snap, rewindInfo, rewind, fork,
+  return { latest, tool, acts, ask, answer, closeAsks, over, autoGoing, limitHit, limitSet, limitGo, after, gone, tick, spacesUp, autoTick, autoRun, autoSave, autoSet, autoById, taskAdd, taskSet, taskDrop, taskStart, memUndo, remember, look, ideaDo, snap, rewindInfo, rewind, fork,
     spaceNew, spaceChat, spaceInfo, spaceRemove, spaceRename, ghItems, prStatus, fixChecks, commitText, prText, peek, adopt }
 }

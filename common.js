@@ -83,17 +83,32 @@ const RANK_LOOK = [
 // A skin the user installed is one character in the eight bee colours instead, with a picture for each mood: skins/<id>/<colour>/<mood>.webp
 const SKIN_COLORS = ['#F2A97E', '#9CC9F0', '#A9D8B8', '#B8A4E8', '#F5B8CF', '#FFD27A', '#E8C48F', '#D9C2A3']      // the same list as COLORS in main.js
 const FACES = {
-  bee: [['Honey bee', 5], ['Bumblebee', 6], ['Carpenter bee', 3], ['Orchid bee', 2], ['Blue-banded bee', 1], ['Leafcutter bee', 2], ['Mason bee', 1], ['Red-tailed bumblebee', 0], ['Teddy bear bee', 6], ['Neon cuckoo bee', 1], ['Sweat bee', 2], ['Ashy mining bee', 7], ['Drone', 7], ['Stingless bee', 5], ['Giant hornet', 0], ['Yellowjacket', 5], ['Long-horned bee', 0], ['Blossom bee', 4], ['Snow bee', 1], ['Night bee', 3], ['Wool carder bee', 5], ["Wallace's giant bee", 7], ['Jewel wasp', 3], ['Hoverfly', 0], ['Sunflower bee', 5], ['Masked bee', 6], ['Squash bee', 0]],
-  maid: [['Classic maid', 4], ['Victorian maid', 7], ['French maid', 1], ['Kimono maid', 3], ['Qipao maid', 0], ['Cat maid', 0], ['Bunny maid', 4], ['Gothic maid', 3], ['Café maid', 5], ['Steampunk maid', 6], ['Sailor maid', 1], ['Robot maid', 1], ['Fox shrine maid', 0], ['Knight maid', 7], ['Elf maid', 2], ['Baker maid', 6], ['Witch maid', 3], ['Dragon maid', 2], ['Angel maid', 5], ['Snow maid', 1], ['Flower maid', 4], ['Highland maid', 0], ['Flamenco maid', 0], ['Hanbok maid', 4], ['Sari maid', 5], ['Panda maid', 7]],
-  butler: [['Classic butler', 7], ['Old steward', 7], ['Prince butler', 5], ['Samurai butler', 3], ['Changshan butler', 1], ['Fox butler', 0], ['Wolf butler', 1], ['Barista', 6], ['Bellhop', 0], ['Magician', 3], ['Steampunk butler', 6], ['Robot butler', 1], ['Vampire butler', 4], ['Chef', 5], ['Royal guard', 0], ['Gardener', 2], ['Detective', 6], ['Pirate', 0], ['Ship captain', 1], ['Wizard', 3], ['Highlander', 2], ['Cowboy', 6], ['Dragon butler', 2], ['Bear butler', 6], ['Sherwani butler', 5], ['Hanbok butler', 7]],
+  bee: [['Honey bee', 5], ['Bumblebee', 6], ['Carpenter bee', 3], ['Orchid bee', 2], ['Blue-banded bee', 1], ['Leafcutter bee', 2], ['Mason bee', 1], ['Red-tailed bumblebee', 0], ['Teddy bear bee', 6], ['Neon cuckoo bee', 1], ['Sweat bee', 2], ['Ashy mining bee', 7], ['Drone', 7], ['Stingless bee', 5], ['Giant hornet', 0], ['Yellowjacket', 5], ['Long-horned bee', 0], ['Blossom bee', 4], ['Snow bee', 1], ['Night bee', 3], ['Wool carder bee', 5], ["Wallace's giant bee", 7], ['Jewel wasp', 3], ['Hoverfly', 0], ['Sunflower bee', 5], ['Masked bee', 6], ['Squash bee', 0], ['Blue carpenter bee', 1], ['Velvet ant', 0], ['Ruby wasp', 4], ['Hawk-moth', 2], ['Bee fly', 6], ['Bee grub', 7], ['Tree bumblebee', 0], ['Paper wasp', 5], ['Firefly', 5]],
+  maid: [['Classic maid', 4], ['Victorian maid', 7], ['French maid', 1], ['Kimono maid', 3], ['Qipao maid', 0], ['Cat maid', 0], ['Bunny maid', 4], ['Gothic maid', 3], ['Café maid', 5], ['Steampunk maid', 6], ['Sailor maid', 1], ['Robot maid', 1], ['Fox shrine maid', 0], ['Knight maid', 7], ['Elf maid', 2], ['Baker maid', 6], ['Witch maid', 3], ['Dragon maid', 2], ['Angel maid', 5], ['Snow maid', 1], ['Flower maid', 4], ['Highland maid', 0], ['Flamenco maid', 0], ['Hanbok maid', 4], ['Sari maid', 5], ['Panda maid', 7], ['Bee maid', 5], ['Mushroom maid', 0], ['Dutch maid', 1], ['Ao dai maid', 2], ['Deer maid', 6], ['Space maid', 3], ['Vampire maid', 7], ['Sheep maid', 4], ['Pirate maid', 0]],
+  butler: [['Classic butler', 7], ['Old steward', 7], ['Prince butler', 5], ['Samurai butler', 3], ['Changshan butler', 1], ['Fox butler', 0], ['Wolf butler', 1], ['Barista', 6], ['Bellhop', 0], ['Magician', 3], ['Steampunk butler', 6], ['Robot butler', 1], ['Vampire butler', 4], ['Chef', 5], ['Royal guard', 0], ['Gardener', 2], ['Detective', 6], ['Pirate', 0], ['Ship captain', 1], ['Wizard', 3], ['Highlander', 2], ['Cowboy', 6], ['Dragon butler', 2], ['Bear butler', 6], ['Sherwani butler', 5], ['Hanbok butler', 7], ['Viking', 0], ['Astronaut', 1], ['Crocodile butler', 2], ['Cat butler', 3], ['Pastry chef', 4], ['Jazz player', 5], ['Owl butler', 6], ['Skeleton butler', 7], ['Postman', 1]],
+  witch: [['Classic witch', 0], ['Sea witch', 1], ['Fire witch', 0], ['Ice witch', 1], ['Candy witch', 4], ['Herb witch', 2], ['Pumpkin witch', 0], ['Cat witch', 3], ['Star witch', 5], ['Crow witch', 7], ['Swamp witch', 2], ['Rose witch', 4], ['Book witch', 6], ['Crystal witch', 3], ['Desert witch', 6], ['Granny witch', 7], ['Honey witch', 5], ['Potion witch', 2], ['Storm witch', 1], ['Moon witch', 3], ['Spider witch', 7], ['Leaf witch', 0], ['Paper witch', 7], ['Marigold witch', 5], ['Cloud witch', 4], ['Galaxy witch', 3]],
+  wizard: [['Grey wizard', 7], ['Apprentice', 1], ['Fire mage', 0], ['Frost mage', 1], ['Alchemist', 6], ['Druid', 2], ['Shadow mage', 7], ['Storm mage', 1], ['Sun priest', 5], ['Genie', 1], ['Onmyoji', 7], ['Taoist', 5], ['Archivist', 6], ['Star wizard', 3], ['Rune dwarf', 0], ['Elf mage', 2], ['Frog wizard', 2], ['Owl wizard', 6], ['Cat wizard', 3], ['Dream wizard', 3], ['Viking seer', 6], ['Crystal mage', 3], ['Candy wizard', 4], ['Mushroom wizard', 0], ['Clock wizard', 5], ['Plague doctor', 7]],
+  cat: [['Ginger tabby', 0], ['Russian blue', 1], ['Black cat', 7], ['Siamese', 6], ['Calico', 0], ['Garden cat', 2], ['Tuxedo cat', 7], ['Scottish fold', 1], ['Sphynx', 4], ['Persian', 5], ['Maine coon', 6], ['Ragdoll', 1], ['Library cat', 6], ['Bengal', 5], ['Devon rex', 3], ['Lucky cat', 5], ['Space cat', 1], ['Ninja cat', 7], ['Matcha cat', 2], ['Night cat', 3], ['Sakura cat', 4], ['Pumpkin cat', 0], ['Shark cat', 1], ['Frog cat', 2], ['Lion cat', 5], ['Grape cat', 3]],
+  dog: [['Shiba', 0], ['Husky', 1], ['Golden retriever', 5], ['Dalmatian', 7], ['Pug', 6], ['Garden dog', 2], ['Poodle', 4], ['Corgi', 0], ['Samoyed', 7], ['French bulldog', 1], ['Beagle', 6], ['Dachshund', 0], ['Library dog', 7], ['Border collie', 7], ['Chow chow', 0], ['Yorkshire terrier', 5], ['Sheepdog', 1], ['Chihuahua', 6], ['Afghan hound', 5], ['Moon dog', 3], ['Shar pei', 6], ['Bull terrier', 4], ['Raincoat dog', 2], ['Basset hound', 3], ['Doberman', 3], ['Bernese', 2]],
+  animal: [['Fox', 0], ['Koala', 1], ['Frog', 2], ['Panda', 7], ['Rabbit', 4], ['Tortoise', 2], ['Lion', 5], ['Hedgehog', 6], ['Red panda', 0], ['Elephant', 1], ['Crocodile', 2], ['Raccoon', 7], ['Goat', 7], ['Pig', 4], ['Duckling', 5], ['Owl', 6], ['Mole', 3], ['Tiger', 0], ['Blue bird', 1], ['Bat', 3], ['Flamingo', 4], ['Deer', 6], ['Giraffe', 5], ['Sloth', 7], ['Hippo', 3], ['Squirrel', 0]],
+  sea: [['Clownfish', 0], ['Whale', 1], ['Octopus', 3], ['Starfish', 4], ['Pufferfish', 5], ['Sea turtle', 2], ['Otter', 6], ['Penguin', 7], ['Crab', 0], ['Shark', 1], ['Axolotl', 4], ['Seahorse', 5], ['Nautilus', 6], ['Seal', 7], ['Leaf slug', 2], ['Anglerfish', 7], ['Manta ray', 1], ['Lobster', 0], ['Squid', 4], ['Jellyfish', 3], ['Hermit crab', 6], ['Narwhal', 1], ['Blue tang', 3], ['Moray eel', 2], ['Walrus', 6], ['Butterflyfish', 5]],
+  robot: [['Tin robot', 7], ['Helper bot', 1], ['TV robot', 0], ['Arcade robot', 3], ['Teapot robot', 4], ['Greenhouse robot', 2], ['Drone bee', 5], ['Cardboard robot', 6], ['Digger', 5], ['Gumball robot', 0], ['Radio robot', 4], ['Diver robot', 1], ['Library robot', 6], ['Knight robot', 7], ['Copper robot', 0], ['Crystal robot', 1], ['Cat robot', 4], ['Frog mech', 2], ['Camera robot', 7], ['Night light', 3], ['Puppet robot', 6], ['Washer robot', 1], ['Medic robot', 2], ['Magnet robot', 0], ['Pencil robot', 5], ['Saucer robot', 3]],
 }
 // The ones who work for the whole hive have a place of their own in every set, so that none of them looks like another.
 // A new bee is not given one of these places as long as others are left, in whatever set: a place stays when the set is changed
 const STAFF = { dreamer: { bee: 19, maid: 16, butler: 19 }, gardener: { bee: 5, maid: 20, butler: 15 }, keeper: { bee: 12, maid: 1, butler: 16 } }
+for (const id of ['witch', 'wizard', 'cat', 'dog', 'animal', 'sea', 'robot']) for (const j of Object.values(STAFF)) j[id] = j.bee          // drawn for it: somebody who sleeps, who gardens and who reads, in the same places
 const SKINS = {
   bee: { name: 'Bees', about: 'Honey bee, bumblebee, orchid bee, hornet: every bee is another kind' },
   maid: { name: 'Maids', about: 'From the Victorian housekeeper to the fox shrine maid' },
   butler: { name: 'Butlers', about: 'Stewards, baristas, a magician, a samurai and a robot' },
+  witch: { name: 'Witches', about: 'A moon witch, a herb witch, and one with a pumpkin for a hat' },
+  wizard: { name: 'Wizards', about: 'A druid, an alchemist, a genie, and a frog in a pointed hat' },
+  cat: { name: 'Cats', about: 'From the Siamese to the sphynx, and a few that dressed up' },
+  dog: { name: 'Dogs', about: 'Shiba, husky, poodle, basset hound: every bee is another breed' },
+  animal: { name: 'Animals', about: 'Fox, koala, lion, hedgehog and a very slow sloth' },
+  sea: { name: 'Sea', about: 'Octopus, clownfish, axolotl and a narwhal' },
+  robot: { name: 'Robots', about: 'Tin toys, a teapot, an arcade game and a gumball machine' },
   classic: { name: 'Classic', about: 'The simple bee Agent Hive started with', drawn: true },
 }
 const SKIN_DEFAULT = 'bee'
@@ -300,13 +315,13 @@ function engineIcon(e, size = 16) {
 }
 
 // What a bee on this CLI can be allowed, and what that means there. Only Claude Code asks about everything; Hermes asks about what it finds dangerous; OpenClaw goes by its own rules
-const permsOf = e => (e.id === 'claude' ? ['plan', 'ask', 'safe', 'full'] : e.away ? ['full'] : e.asks ? ['ask', 'safe', 'full'] : ['safe', 'full'])
+const permsOf = e => (e.id === 'claude' ? ['plan', 'ask', 'safe', 'auto', 'full'] : e.away ? ['full'] : e.asks ? ['ask', 'safe', 'full'] : ['safe', 'full'])
 const permAs = (e, p) => { const can = permsOf(e); return can.includes(p) ? p : can.includes('safe') ? 'safe' : can[0] }
 function permHint(e, p) {
   if (e.away) return `${e.label} goes by the rules set in ${e.label} itself. This app cannot hold it back`
   if (e.asks && p === 'ask') return `Waits for your OK when ${e.label} finds a command dangerous. The rest it does without asking`
   if (e.asks && p === 'safe') return `Commands ${e.label} finds dangerous are turned down. The rest it does without asking`
-  return { plan: 'Reads and proposes a plan, changes nothing', ask: 'Waits for your OK on every action', safe: 'Edits files without asking; the rest follows the CLI\'s own rules', full: 'Never asks. Only use it in folders you trust' }[p] || ''
+  return { plan: 'Reads and proposes a plan, changes nothing', ask: 'Waits for your OK on every action', safe: 'Edits files without asking; the rest follows the CLI\'s own rules', auto: 'Claude Code checks each step and turns down risky ones', full: 'Never asks. Only use it in folders you trust' }[p] || ''
 }
 
 // ───────── Copy ─────────
@@ -416,11 +431,47 @@ function splitReport(text) {
   return { body, status: lines[si].match(REPORT_ST)[1].toUpperCase(), summary: sum.join('\n').replace(/^[\s*_]+|[\s*_]+$/g, '') }
 }
 
+// The one mark for "this is the one": in the corner of a card, at the end of a row. soft: picked, but for another time
+const tick = (title = '', soft) => `<span class="tick${soft ? ' soft' : ''}"${title ? ` title="${title}"` : ''}>${ICON.check}</span>`
+// A bare link ends where Chinese or Japanese text goes on right after it: at its punctuation, or at a letter glued to a Latin one ("…/abc的说明").
+// Letters after a slash stay, they are part of the address (zh.wikipedia.org/wiki/蜜蜂)
+const CJK = '\u2e80-\u2fdf\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff'
+const linkEnd = s => { const m = s.match(new RegExp(`[\u3000-\u303f\uff00-\uffef“”‘’…]|(?<=[A-Za-z0-9])[${CJK}]`)); return m ? m.index : s.length }
+// Thousands of marks in one paragraph (a glob list, a minified file without a fence) take marked minutes, and the whole page stands still.
+// Such a text is no emphasis and has no links: it stays as it is
+const EMPH_MAX = 600, manyOf = (s, re, max) => s.length > max && (s.match(re) || []).length > max, tooMany = s => manyOf(s, /[*_~`[\]<&!\\]/g, 4000) || manyOf(s, /\]\(/g, 400) || manyOf(s, /~~|``/g, 800)
+let emph = { s: null, many: false }
+function mdRules(lib) {
+  const base = lib.Tokenizer.prototype, inline = lib.Lexer.prototype.inlineTokens
+  lib.Lexer.prototype.inlineTokens = function (src, tokens = []) {
+    if (!tooMany(src)) return inline.call(this, src, tokens)
+    src.split('\n').forEach((l, i) => { if (i) tokens.push({ type: 'br', raw: '\n' }); tokens.push({ type: 'text', raw: l, text: l, escaped: false }) })
+    return tokens
+  }
+  lib.use({ tokenizer: {
+    url(src) {
+      const run = /^(?:(?:https?|ftp):\/\/|www\.)[^\s<]+/i.exec(src), end = run ? linkEnd(run[0]) : 0
+      if (!run || end === run[0].length) return false
+      return end > 8 ? base.url.call(this, src.slice(0, end)) : undefined
+    },
+    emStrong(src, masked) {
+      if (emph.s !== masked) emph = { s: masked, many: manyOf(masked, /[*_]+/g, EMPH_MAX) }
+      return emph.many ? undefined : false
+    },
+  } })
+  return lib
+}
+if (typeof marked !== 'undefined') mdRules(marked)
+// Links into other apps. The app asks before it opens one (main.js)
+const APP_LINKS = ['mailto', 'obsidian', 'vscode', 'vscode-insiders', 'cursor', 'windsurf', 'zed', 'notion', 'figma', 'linear', 'things', 'bear', 'craftdocs', 'slack', 'zoommtg', 'msteams', 'spotify']
+const MD_LINKS = new RegExp(`^(?:(?:https?|ftp|file|${APP_LINKS.join('|')}):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))`, 'i')
 // Markdown → sanitized HTML. Tables get a horizontally scrollable wrapper; local images resolve to file://
 function renderMd(md, base, home) {
   if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') return `<p>${esc(md)}</p>`
   const tpl = document.createElement('template')
-  tpl.innerHTML = DOMPurify.sanitize(marked.parse(String(md || ''), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'], FORBID_ATTR: ['style', 'id'], ALLOW_DATA_ATTR: false })          // a click on [data-act] does something in this app, and only the app itself may put one there
+  let html = ''
+  try { html = marked.parse(String(md || ''), { gfm: true, breaks: true }) } catch { html = `<p>${esc(md).replace(/\n/g, '<br>')}</p>` }          // a list in a list in a list, a thousand deep
+  tpl.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'], FORBID_ATTR: ['style', 'id'], ALLOW_DATA_ATTR: false, ALLOWED_URI_REGEXP: MD_LINKS })          // a click on [data-act] does something in this app, and only the app itself may put one there
   for (const t of tpl.content.querySelectorAll('table')) { const w = document.createElement('div'); w.className = 'tbl'; t.replaceWith(w); w.appendChild(t) }
   for (const a of tpl.content.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noreferrer' }
   for (const img of tpl.content.querySelectorAll('img')) {
@@ -435,11 +486,40 @@ function renderMd(md, base, home) {
   return tpl.innerHTML
 }
 
+// The same text without its marks, for a notification or a line in a list
+const noMarks = s => String(s || '').replace(/^\s*```[^\n]*$/gm, '').replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+])\s+/gm, '').replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, '$2').replace(/(^|[^\w*])\*(?=\S)([^*\n]*\S)\*(?![\w*])/g, '$1$2').replace(/`([^`\n]+)`/g, '$1').replace(/^\s*\|?[\s:|-]{5,}$/gm, '').replace(/[ \t]*\n\s*/g, '\n').trim()
+
+// What Enter does in a message box: 'send', 'now' (interrupts the round) or 'line'. lines: the user wants Enter to start a new line, ⌘Enter sends.
+// Inside a code block that is still open, Enter is always a new line
+const inFence = before => (before.match(/^[ \t]*(?:```|~~~)/gm) || []).length % 2 === 1
+function enterDoes(e, before, lines) {
+  if (lines) return e.metaKey ? (e.shiftKey ? 'now' : 'send') : 'line'
+  return e.metaKey ? 'now' : e.shiftKey || inFence(before) ? 'line' : 'send'
+}
+// A new line in a list goes on with the list: the next dash or number. On an empty item it ends the list. → {cut, add}: letters to take away before the cursor, text to put in
+function nextLine(before) {
+  const l = before.slice(before.lastIndexOf('\n') + 1), m = inFence(before) ? null : /^(\s*)(?:([-*+])|(\d{1,4})([.)]))[ \t]+(\[[ xX]\][ \t]+)?(.*)$/.exec(l)
+  if (!m) return { cut: 0, add: '\n' + (inFence(before) ? /^[ \t]*/.exec(l)[0] : '') }
+  if (!m[6].trim()) return { cut: l.length, add: '' }
+  return { cut: 0, add: `\n${m[1]}${m[2] || +m[3] + 1 + m[4]} ${m[5] ? '[ ] ' : ''}` }
+}
+// The key in a message box. Typed in as if by hand, so that ⌘Z takes it back. → 'send', 'now', or '' when it became a new line
+function onEnter(e, lines) {
+  const box = e.target, before = box.value.slice(0, box.selectionStart), does = enterDoes(e, before, lines)
+  e.preventDefault()
+  if (does !== 'line') return does
+  const { cut, add } = nextLine(before)
+  if (cut) box.setSelectionRange(box.selectionStart - cut, box.selectionEnd)
+  if (!add) document.execCommand('delete'); else document.execCommand('insertText', false, add)
+  return ''
+}
+
 let toastTimer = null
 function toast(msg, kind) {
   let el = document.getElementById('toast')
   if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el) }
   el.textContent = msg
+  if (el.showPopover) { el.popover = 'manual'; if (el.matches(':popover-open')) el.hidePopover(); el.showPopover() }          // also above an open dialog
   el.className = 'show' + (kind ? ' ' + kind : '')
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (el.className = ''), kind === 'err' ? 5200 : 2600)
@@ -492,7 +572,7 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
 // A bee's Home Chat is the bee itself. Every further chat is a record of its own that falls back to the bee for everything it does not
 // say (engine, model, folder, role), so only what belongs to one conversation is kept apart: its session, its queue, how it is doing
 const CHAT_OWN = ['sessionId', 'sessionCwd', 'context', 'given', 'costMark', 'queue', 'qhold', 'ctx', 'tail', 'approvals', 'asks', 'hand', 'runStart', 'lastRunAt', 'lastEndAt', 'lastCost', 'interrupted',
-  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn', 'knows']
+  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn', 'ran', 'knows']
 function asChat(bee, rec) {
   const base = Object.create(bee)
   for (const k of CHAT_OWN) base[k] = undefined
@@ -530,6 +610,22 @@ const midText = d => whenText(d).replace(/^(Today|Tomorrow|Yesterday)/, m => m.t
 // Small things a page keeps for itself between starts
 const saved = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) || or } catch { return or } }, keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
 
+// Text being written in a place that can close under it: kept until it is saved or given up, and put back if what it
+// started from is still the same
+const startedFrom = {}
+const unsaved = (k, was) => { startedFrom[k] = was; const u = saved('text:' + k, null); return u && u.was === was ? u.text : was }
+const keepText = (k, text) => keep('text:' + k, { was: startedFrom[k], text })
+const dropText = k => { try { localStorage.removeItem('text:' + k) } catch {} }
+// A form somebody typed in does not go away by one wrong key or a click beside it
+function guard(d) {
+  let typed = false, warned = 0
+  const stays = () => { if (!typed || Date.now() - warned < 4000) return false; warned = Date.now(); toast('Press Esc again to close without saving'); return true }
+  d.addEventListener('input', e => { if (e.target.matches('textarea, input[type=text], input:not([type])') && !e.target.dataset.text) typed = true })
+  d.addEventListener('cancel', e => { if (e.target === d && !e.defaultPrevented && stays()) e.preventDefault() })
+  d.addEventListener('close', () => { typed = false; warned = 0 })
+  return () => typed
+}
+
 // A small dialog in the page. → {v: what the pressed button is called, and every named field} or null
 function popup(html, onOpen) {
   return new Promise(resolve => {
@@ -537,8 +633,9 @@ function popup(html, onOpen) {
     d.className = 'dlg1'; f.innerHTML = html; d.appendChild(f)
     document.body.appendChild(d)
     let out = null
+    const typed = guard(d)
     d.addEventListener('mousedown', e => { d._down = e.target === d })          // a drag that ends outside does not close it
-    d.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { out = b.dataset.v; d.close() } else if (e.target === d && d._down) d.close() })
+    d.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { out = b.dataset.v; d.close() } else if (e.target === d && d._down && !typed()) d.close() })
     d.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && (e.metaKey || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'))) { e.preventDefault(); const b = d.querySelector('.btn.primary[data-v]'); if (b) b.click() } })
     d.addEventListener('close', () => { const vals = Object.fromEntries([...d.querySelectorAll('[name]')].map(i => [i.name, i.type === 'checkbox' ? i.checked : i.value])); d.remove(); resolve(out ? { v: out, ...vals } : null) })
     d.showModal()
@@ -547,4 +644,4 @@ function popup(html, onOpen) {
 }
 
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { enterDoes, nextLine, mdRules, linkEnd, APP_LINKS, MD_LINKS, noMarks, permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

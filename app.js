@@ -315,7 +315,7 @@ function openHatch(pre = {}) {
   F = {
     mode: 'edit', id: a.id, name: a.name, task: a.task, wsCustom: a.workspace, color: a.color, face: a.face, engine: a.engine, model: a.model || '', template: a.template || '', prompt: a.prompt || '',
     sched: formSched(a.schedule),
-    sleepResume: a.sleepResume !== false, permission: a.permission, isolate: !!a.isolate, freshSchedule: a.freshSchedule !== false, noMcp: !!a.noMcp, mcpOff: a.mcpOff || [], noSkills: !!a.noSkills, chrome: !!a.chrome, browser: a.browser !== false,
+    sleepResume: a.sleepResume !== false, permission: a.permission, isolate: !!a.isolate, freshSchedule: a.freshSchedule !== false, noMcp: !!a.noMcp, mcpOff: a.mcpOff || [], noSkills: !!a.noSkills, chrome: !!a.chrome, browser: a.browser !== false, account: a.account,
     after: a.after ? { ids: Team.upIds(a), prompt: a.after.prompt, loop: !!a.after.loop, when: a.after.when || '', unsure: a.after.unsure === 'start' ? 'start' : 'skip' } : null, inRelay: Team.inTeam(S.agents, a.id), git: a.git,
   }
   buildForm()
@@ -373,7 +373,7 @@ function loopCheck(parallel) {
 }
 
 function updEngine() {
-  $('#sec-engine').innerHTML = S.engines.map(e => `<button type="button" class="engine${F.engine === e.id ? ' on' : ''}${e.installed && !e.custom ? ' ok' : ''}" data-act="f-engine" data-e="${e.id}" ${e.installed ? '' : `disabled title="${esc(e.install ? 'Not found. Install: ' + e.install : e.url ? 'Not found. See ' + e.url : 'Not found on this Mac')}"`}><b>${esc(e.label)}</b><span>${e.custom ? 'Your own CLI' : e.installed ? 'Installed' : 'Not found'}</span></button>`).join('')
+  $('#sec-engine').innerHTML = S.engines.map(e => `<button type="button" class="engine${F.engine === e.id ? ' on' : ''}${e.installed && !e.custom ? ' ok' : ''}" data-act="f-engine" data-e="${e.id}" ${e.installed ? '' : `disabled title="${esc(e.install ? 'Not found. Install: ' + e.install : e.url ? 'Not found. See ' + e.url : 'Not found on this Mac')}"`}><b>${esc(e.label)}</b><span>${e.custom ? 'Your own CLI' : e.installed ? 'Installed' : 'Not found'}</span>${F.engine === e.id ? tick() : ''}</button>`).join('')
   const e = eng(F.engine), el = $('#sec-model')
   if (e.template !== null) {
     if (!F.template) F.template = e.template || ''
@@ -382,9 +382,16 @@ function updEngine() {
     el.innerHTML = `<div class="hint">${esc(e.label)} takes its model from its own settings</div>`
   } else {
     // A bee starts on the CLI's default model; the model button under the chat box changes it at any time
-    el.innerHTML = `<div class="hint">${F.model ? `Model: <b>${esc(modelName(e, F.model))}</b>` : 'Starts on the default model'} · change it in the chat, with the model button under the message box</div>`
+    el.innerHTML = `<div class="hint">${F.model ? `Model: <b>${esc(modelName(e, F.model))}</b>` : 'Starts on the default model'} · change it in the chat, with the model button under the message box</div>${accField()}`
   }
   updBeh(); updPreview()
+}
+// With more than one Claude account signed in, a bee can have one of its own: work on one, the rest on the other
+function accField() {
+  const all = (S.usage && S.usage.accounts) || [], on = all.find(x => x.on)
+  if (F.engine !== 'claude' || all.length < 2) return ''
+  const cur = typeof F.account === 'string' && all.some(x => x.id === F.account) ? F.account : null
+  return `<div class="field" style="margin-top:12px"><div class="lab">Account</div><select data-change="f-account"><option value="-">The one in use${on ? ` · now ${esc(accName(on, all))}` : ''}</option>${all.map(x => `<option value="${esc(x.id)}"${x.id === cur ? ' selected' : ''}>Always ${esc(accName(x, all))}</option>`).join('')}</select></div>`
 }
 
 const MODES = [['manual', 'Manual'], ['adhoc', 'Once'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['interval', 'Interval'], ['event', 'Event']]
@@ -424,6 +431,7 @@ const PERM = {
   safe: ['Auto-edit', 'Edits files without asking; everything else follows the CLI\'s rules'],
   full: ['Allow all', 'Never asks. Only use in folders you trust'],
   plan: ['Plan', 'Reads and proposes a plan without changing anything'],
+  auto: ['Auto', 'Claude Code checks each step and turns down risky ones'],
 }
 // The MCP servers from the user's Claude Code setup, ticked = this bee may use it
 let CS = null
@@ -458,7 +466,7 @@ function updBeh() {
 async function submitForm() {
   const cfg = {
     name: F.name.trim(), color: F.color, face: F.face, engine: F.engine, model: F.model.trim(), template: F.template,
-    prompt: F.prompt, permission: F.permission, sleepResume: F.sleepResume, isolate: F.isolate, freshSchedule: F.freshSchedule, noMcp: F.noMcp, mcpOff: F.mcpOff, noSkills: F.noSkills, chrome: F.engine === 'claude' && F.chrome, browser: F.browser,
+    prompt: F.prompt, permission: F.permission, sleepResume: F.sleepResume, isolate: F.isolate, freshSchedule: F.freshSchedule, noMcp: F.noMcp, mcpOff: F.mcpOff, noSkills: F.noSkills, chrome: F.engine === 'claude' && F.chrome, browser: F.browser, account: F.account,
     schedule: cfgSched(F.sched),
     after: F.after && F.after.ids.length ? { ids: F.after.ids, prompt: F.after.prompt, loop: F.after.loop, when: F.after.when || '', unsure: F.after.unsure } : null,
   }
@@ -487,7 +495,7 @@ const CHANGE = {
   'f-unsure': el => { F.after.unsure = el.checked ? 'start' : 'skip' }, 'f-ev-unsure': el => { F.sched.event.unsure = el.checked ? 'start' : 'skip' },
   'f-ev-what': el => { const s = new Set(F.sched.event.what); el.checked ? s.add(el.dataset.k) : s.delete(el.dataset.k); F.sched.event.what = [...s] },
   'f-ev-bee': el => { const s = new Set(F.sched.event.ids); el.checked ? s.add(el.dataset.k) : s.delete(el.dataset.k); F.sched.event.ids = [...s] },
-  'f-sleep': el => { F.sleepResume = el.checked },
+  'f-sleep': el => { F.sleepResume = el.checked }, 'f-account': el => { F.account = el.value === '-' ? null : el.value },
   'f-fresh': el => { F.freshSchedule = el.checked },
   'f-noskills': el => { F.noSkills = el.checked },
   'f-browser': el => { F.browser = el.checked },
@@ -589,7 +597,7 @@ function memCard(key, head, md, hint) {
   const editing = memEdit === key, open = memOpen.has(key), lay = G.layers && G.layers[key]
   if (lay && !editing && (lay.on.length || lay.kept.length || lay.replaced.length)) return layCard(key, head, lay)
   return `<div class="mem${open && md && !editing ? ' open' : ''}"><div class="top">${head}${open && md && !editing ? `<span class="grow"></span>${foldBtn('mem-open', `data-k="${key}"`)}` : ''}</div>
-      ${editing ? `<textarea id="mem-text" spellcheck="false">${esc(memText(key, md))}</textarea><div class="acts"><button class="btn sm primary" data-act="mem-save" data-k="${key}">Save</button><button class="btn sm" data-act="mem-cancel">Cancel</button></div>`
+      ${editing ? `<textarea id="mem-text" data-text="mem:${key}" spellcheck="false">${esc(unsaved('mem:' + key, memText(key, md)))}</textarea><div class="acts"><button class="btn sm primary" data-act="mem-save" data-k="${key}">Save</button><button class="btn sm" data-act="mem-cancel">Cancel</button></div>`
     : `${md ? `<div class="body md${open ? '' : ' clip'}">${renderMd(md)}</div>` : `<div class="faint">${hint || 'Empty'}</div>`}
       <div class="acts">${md ? `<button class="btn sm ghost" data-act="mem-open" data-k="${key}">${open ? 'Collapse' : 'Expand'}</button>` : ''}<button class="btn sm ghost" data-act="mem-edit" data-k="${key}">${md ? 'Edit' : 'Write'}</button>${G.versions && G.versions[key] ? `<button class="btn sm ghost" data-act="mem-history" data-k="${key}" title="Earlier versions of this memory">History<span class="faint" style="margin-left:5px">${G.versions[key]}</span></button>` : ''}</div>`}</div>`
 }
@@ -634,7 +642,7 @@ function renderMemory() {
 function memPage(key) {
   const a = byId(key), md = (key === 'hive' ? G.hive : G.agents[key]) || '', lay = (G.layers || {})[key], n = (G.versions || {})[key], name = a ? a.name : 'Shared memory'
   const head = more => `<div class="wk-h">${a ? beeFace(a, 38) : ''}<div class="grow"><h2 class="round">${esc(name)}</h2><p>${a ? `What it has learned in its chats. Only ${esc(name)} gets this` : 'Drawn from every bee, and given to every bee'}</p></div>${more}</div>`
-  if (memEdit === key) return `${head('')}<div class="wk-e mem-e"><textarea id="mem-text" spellcheck="false" placeholder="- One line for each thing worth remembering">${esc(memText(key, md))}</textarea><div class="row"><span class="faint grow">What you write is marked as yours, and Dreamer leaves it alone</span><button class="btn" data-act="mem-cancel">Cancel</button><button class="btn primary" data-act="mem-save" data-k="${key}">Save</button></div></div>`
+  if (memEdit === key) return `${head('')}<div class="wk-e mem-e"><textarea id="mem-text" data-text="mem:${key}" spellcheck="false" placeholder="- One line for each thing worth remembering">${esc(unsaved('mem:' + key, memText(key, md)))}</textarea><div class="row"><span class="faint grow">What you write is marked as yours, and Dreamer leaves it alone</span><button class="btn" data-act="mem-cancel">Cancel</button><button class="btn primary" data-act="mem-save" data-k="${key}">Save</button></div></div>`
   const btns = `${n ? `<button class="btn sm ghost" data-act="mem-history" data-k="${key}" title="Earlier versions of this memory">${ICON.clock}History</button>` : ''}<button class="btn sm ghost" data-act="mem-edit" data-k="${key}">${ICON.edit}${md ? 'Edit' : 'Write'}</button>`
   if (!lay || !(lay.on.length || lay.kept.length || lay.replaced.length)) return head(btns) + (md ? `<div class="md">${renderMd(md)}</div>` : `<div class="wk-none">Nothing yet. Dreamer reads ${a ? 'its' : 'the bees\''} chats overnight and writes down here what is worth keeping.</div>`)
   return head(btns) + memRows(key, lay)
@@ -692,7 +700,7 @@ function openSkillEditor() {
   <div class="dlg-head"><span class="ed-ic">${ICON.sprout}</span><div class="grow"><h2 class="round">${isNew ? 'New skill' : 'Edit skill'}</h2>${isNew ? '' : `<div class="mono faint" style="font-size:12.5px">${esc(s.name)}</div>`}</div><button type="button" class="btn icon ghost" data-act="skill-cancel">${ICON.x}</button></div>
   <div class="dlg-body">${isNew ? `<div class="field"><div class="lab">Name <span class="opt">lowercase letters, digits and hyphens</span></div><input type="text" id="skill-name" class="mono" style="width:100%" placeholder="skill-name" spellcheck="false"></div>` : ''}
     ${scopeForm(isNew ? skillFor : s.scope)}
-    <textarea id="skill-text" spellcheck="false">${esc(isNew ? '---\nname: \ndescription: One line on when to use it\n---\n\n## Steps\n\n1. ' : s.raw)}</textarea></div>
+    <textarea id="skill-text" data-text="skill:${esc(skillEdit)}" spellcheck="false">${esc(unsaved('skill:' + skillEdit, isNew ? '---\nname: \ndescription: One line on when to use it\n---\n\n## Steps\n\n1. ' : s.raw))}</textarea></div>
   <div class="dlg-foot"><span class="hint grow">⌘↩ to save</span><button type="button" class="btn" data-act="skill-cancel">Cancel</button><button type="button" class="btn primary" data-act="skill-save" data-n="${esc(isNew ? '+' : s.name)}">Save</button></div>`
   if (!$('#editor').open) $('#editor').showModal()
   ;(isNew ? $('#skill-name') : $('#skill-text')).focus()
@@ -818,12 +826,14 @@ function palAll() {
   return [
     { label: 'New bee', icon: ICON.plus, kbd: '⌘N', run: () => openNew() }, { label: 'Bee templates', icon: ICON.layers, run: () => openNew({ templates: true }) },
     ...(byId(beeId) ? [{ label: `New chat with ${byId(beeId).name}`, icon: ICON.chat, kbd: '⌘T', run: () => newChat(beeId) }] : []),
+    ...(waitingNow().length ? [{ label: 'Next chat that waits for you', icon: ICON.bell, st: plural(waitingNow().length, 'chat'), kbd: '⇧⌘A', run: nextWaiting }] : []), ...(shutTabs.length ? [{ label: 'Open the closed chat again', icon: ICON.undo, kbd: '⇧⌘T', run: reopenTab }] : []),
     ...VIEWS.map(([id, label, icon]) => ({ label, icon: ICON[icon], run: () => show(id) })),
     { label: 'New automation', icon: ICON.calendar, run: () => openAuto() },
     { label: 'Queen', icon: ICON.crown, st: 'Leads every bee', run: () => openQueenRoom() }, ...(S.keeper ? [{ label: S.keeper.name, icon: ICON.book, st: 'Looks after the wikis', run: () => openLast(S.keeper.id) }] : []), ...WK.wikis.map(w => ({ label: `Wiki: ${w.name}`, icon: ICON.book, st: plural(w.pages.length, 'page'), run: () => openWiki(w.id) })), ...WK.wikis.flatMap(w => w.pages.map(p => ({ label: p.title, icon: ICON.doc, st: `Wiki: ${w.name}`, run: () => openWiki(w.id, p.id) }))),
     { label: 'New group', icon: ICON.plus, run: () => openGroup() }, { label: 'Add a project folder', icon: ICON.plus, run: () => ACT['project-new']() },
     ...(S.projects || []).map(p => ({ label: `Project: ${p.name}`, icon: ICON.folder, st: tilde(p.path, S.home), run: () => openProject(p.id) })),
     ...R.rooms.filter(r => !queens(r)).map(r => ({ label: `Group: ${r.name}`, icon: ICON.chat, st: r.queen ? 'Queen leads' : 'No Queen', run: () => openRoom(r.id, true) })),
+    { label: 'Themes', icon: ICON.palette, st: THEME.now().name, kbd: '⌘K ⌘T', run: () => togglePal(true, true) },
     { label: 'Generate daily report', icon: ICON.crown, run: () => { dashDate = dayKey(); show('dash'); ACT['queen-report']() } },
     { label: 'Run Gardener now', icon: ICON.sprout, run: () => { show('skills'); call('nightNow', 'gardener') } },
     { label: 'Run Dreamer now', icon: ICON.moon, run: () => { show('memory'); call('nightNow', 'dreamer') } },
@@ -832,10 +842,12 @@ function palAll() {
     ...S.spaces.filter(x => spaceChats(x)[0]).map(x => ({ label: `Workspace: ${x.name}`, icon: ICON.branch, st: x.branch, run: () => openBee(spaceChats(x)[0].id) })),
   ]
 }
+const palThemes = () => THEME.LIST.map(t => ({ label: t.name, icon: themeDots(t), st: `${t.dark ? 'Dark' : 'Light'} theme`, theme: t.id, run: () => pickTheme(t.id) }))
+let palWas = null           // the themes alone are listed, and this is the one that was there before
 function renderPal() {
   const q = $('#pal-input').value.trim().toLowerCase()
   const more = q && FOUND.q.toLowerCase() === q ? FOUND.items : []
-  palItems = [...palAll().filter(x => !q || (x.label + ' ' + (x.st || '')).toLowerCase().includes(q)), ...more]
+  palItems = [...(palWas ? palThemes() : q ? [...palAll(), ...palThemes()] : palAll()).filter(x => !q || (x.label + ' ' + (x.st || '')).toLowerCase().includes(q)), ...(palWas ? [] : more)]
   palSel = Math.min(palSel, Math.max(0, palItems.length - 1))
   let group = ''
   $('#pal-list').innerHTML = palItems.length ? palItems.map((x, i) => {
@@ -846,11 +858,27 @@ function renderPal() {
   const on = $('#pal-list .item.on')
   if (on) on.scrollIntoView({ block: 'nearest' })
 }
-function togglePal(open = $('#palette').hidden) {
+function togglePal(open = $('#palette').hidden, themes) {
   $('#palette').hidden = !open
-  if (open) { $('#pal-input').value = ''; palSel = 0; renderPal(); $('#pal-input').focus() }
+  palTry(null); palWas = open && themes ? THEME.now().id : null
+  $('#palette').classList.toggle('th', !!palWas)          // nothing over the page that changes its colours
+  $('#pal-input').placeholder = palWas ? 'Theme: ↑ and ↓ to look, Enter to keep' : 'Search'
+  if (open) { $('#pal-input').value = ''; palSel = palWas ? THEME.LIST.findIndex(t => t.id === palWas) : 0; renderPal(); $('#pal-input').focus() }
 }
-const palRun = i => { const x = palItems[i]; togglePal(false); if (x) x.run() }
+// Moving onto a theme shows the whole app in it; leaving the list without picking one puts the old one back
+let palTried = null, palAsk = null
+function palTry(id) {
+  clearTimeout(palAsk)
+  if (id === palTried) return
+  palAsk = setTimeout(() => { palTried = id; hive.call('themeTry', id) }, id ? 40 : 0)
+}
+const palMove = by => { palSel = Math.max(0, Math.min(palItems.length - 1, palSel + by)); renderPal(); palTry((palItems[palSel] || {}).theme || null) }
+function palRun(i) {
+  const x = palItems[i]
+  if (x && x.theme) { clearTimeout(palAsk); palTried = null }          // it is picked, so there is nothing to put back
+  togglePal(false)
+  if (x) x.run()
+}
 const foundRun = i => { const x = FOUND.items[i]; if (x) x.run() }
 
 // ───────── Click actions ─────────
@@ -919,10 +947,10 @@ const ACT = {
   'skill-new': el => { const d = el.dataset; skillFor = d.beeFor ? { bees: [d.beeFor], projects: [] } : d.projectFor ? { bees: [], projects: [d.projectFor] } : null; skillEdit = '+'; openSkillEditor() },
   'skill-open': el => { const n = el.dataset.n; skillOpen.has(n) ? skillOpen.delete(n) : skillOpen.add(n); renderGarden() },
   'skill-edit': el => { skillEdit = el.dataset.n; openSkillEditor() },
-  'skill-cancel': () => $('#editor').close(),
+  'skill-cancel': () => { dropText('skill:' + skillEdit); $('#editor').close() },
   'skill-save': async el => {
     const name = el.dataset.n === '+' ? $('#skill-name').value.trim() : el.dataset.n
-    if (await call('saveSkill', name, $('#skill-text').value, readScope(), el.dataset.n === '+')) { $('#editor').close(); toast('Saved'); loadGarden() }
+    if (await call('saveSkill', name, $('#skill-text').value, readScope(), el.dataset.n === '+')) { dropText('skill:' + el.dataset.n); $('#editor').close(); toast('Saved'); loadGarden() }
   },
   'skill-del': async el => { if (confirm(`Delete ${el.dataset.n}?`) && await call('deleteSkill', el.dataset.n)) loadGarden() },
   'mem-ev': el => { const k = el.dataset.k + ':' + el.dataset.o; memEv = memEv === k ? '' : k; renderGarden() },
@@ -937,12 +965,12 @@ const ACT = {
     memEdit = null; memEv = ''; memAt = el.dataset.k; memQ = $('#mem-q').value = ''; renderMemory(); $('#main').scrollTop = 0
   },
   'mem-edit': el => { memEdit = el.dataset.k; renderGarden(); $('#mem-text').focus() },
-  'mem-cancel': () => { memEdit = null; renderGarden() },
+  'mem-cancel': () => { dropText('mem:' + memEdit); memEdit = null; renderGarden() },
   'mem-history': el => openMemHistory(el.dataset.k),
   'mem-hist-pick': el => { MH.i = +el.dataset.i; renderMemHistory() },
   'mem-hist-close': () => $('#editor').close(),
   'mem-hist-restore': async () => { const key = MH.key; if (await call('restoreMemory', key, MH.list[MH.i].id)) { $('#editor').close(); memOpen.add(key); toast('Restored'); loadGarden() } },
-  'mem-save': async el => { if (await call('saveMemory', el.dataset.k, $('#mem-text').value)) { memEdit = null; toast('Saved'); loadGarden() } },
+  'mem-save': async el => { if (await call('saveMemory', el.dataset.k, $('#mem-text').value)) { dropText('mem:' + el.dataset.k); memEdit = null; toast('Saved'); loadGarden() } },
   pal: el => palRun(+el.dataset.i),
   'link-menu': (el, e) => { e.stopPropagation(); linkMenu(e, el.dataset.link, el.dataset.up) },
   more: el => { const r = el.getBoundingClientRect(); beeMenu({ clientX: r.right - 190, clientY: r.bottom + 4, preventDefault() {} }, el.dataset.id) },
@@ -966,6 +994,8 @@ const ACT = {
   found: el => foundRun(+el.dataset.i),
   prefs: () => show('settings'),
   skin: el => pickSkin(el.dataset.id),
+  theme: el => pickTheme(el.dataset.id),
+  'theme-mode': async el => { const r = await call('settings', { themeMode: el.dataset.id }); if (r) S.settings = r },
   'skin-offer': () => skinOffer(),
   'skin-install': el => skinInstall(el.dataset.id),
   'skin-remove': el => skinRemove(el.dataset.id),
@@ -1027,18 +1057,25 @@ $('#hatch-form').addEventListener('submit', e => { e.preventDefault(); if (F) ({
 $('#hatch').addEventListener('close', () => { F = null; $('#hatch').className = '' })
 $('#hatch').addEventListener('cancel', e => { if ($('#ctx')) { e.preventDefault(); closeCtx() } })          // Esc closes the menu first
 let hatchDown = false
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.text; if (k) keepText(k, e.target.value) })
+const hatchTyped = guard($('#hatch')); guard($('#group')); guard($('#editor'))
 $('#hatch').addEventListener('mousedown', e => { hatchDown = e.target === $('#hatch') })          // a drag that ends outside does not close it
-$('#hatch').addEventListener('click', e => { if (e.target === $('#hatch') && hatchDown) $('#hatch').close() })
+$('#hatch').addEventListener('click', e => { if (e.target === $('#hatch') && hatchDown && !hatchTyped()) $('#hatch').close() })
 $('#hatch-form').addEventListener('keydown', e => { if (e.key === 'Enter' && e.metaKey && !e.isComposing) { e.preventDefault(); return $('#f-submit') && $('#hatch-form').requestSubmit() } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') e.preventDefault() })
 
 document.addEventListener('keydown', e => {
   const pal = !$('#palette').hidden
   if (e.metaKey && e.key.toLowerCase() === 'k') { e.preventDefault(); return togglePal() }
   if (e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); return toggleRoom() }
+  if (!pal && e.metaKey && e.shiftKey && !document.querySelector('dialog[open]')) {
+    if (e.key.toLowerCase() === 't') { e.preventDefault(); return reopenTab() }
+    if (e.key.toLowerCase() === 'a') { e.preventDefault(); return nextWaiting() }
+  }
   if (pal) {
     if (e.key === 'Escape') togglePal(false)
-    else if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palItems.length - 1, palSel + 1); renderPal() }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(0, palSel - 1); renderPal() }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1) }
+    else if (e.metaKey && e.key.toLowerCase() === 't') { e.preventDefault(); togglePal(true, true) }          // ⌘K ⌘T, as in VS Code
     else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); palRun(palSel) }
     return
   }
@@ -1046,7 +1083,7 @@ document.addEventListener('keydown', e => {
   if ($('#hatch').open || $('#group').open) return
   if (document.querySelector('dialog[open]')) return
   if (e.metaKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openHatch() }
-  if (e.metaKey && e.key.toLowerCase() === 't' && view === 'bee' && beeId) { e.preventDefault(); return newChat(beeId) }
+  if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 't' && view === 'bee' && beeId) { e.preventDefault(); return newChat(beeId) }
   if (e.key === 'Enter' && e.target.matches && e.target.matches('[role=button][data-act]')) { e.preventDefault(); e.target.click() }
   if (e.metaKey && e.key.toLowerCase() === 'i' && view === 'bee') { e.preventDefault(); return togglePanel() }
   if (e.metaKey && /^[1-9]$/.test(e.key)) { const a = S.agents[+e.key - 1]; if (a) { e.preventDefault(); openLast(a.id) } }
@@ -1074,8 +1111,18 @@ async function doUpgrade() {
 }
 // ───────── Settings (the gear at the bottom of the sidebar) ─────────
 let prefsNote = ''
+// A theme in the list: a little window in its own colours. The mark is on the one picked for each side, the frame on the one in use now
+const themeDots = t => `<span class="th-dots" style="background:${t.bg};border-color:${THEME.vars(t)['--line2'] || (t.dark ? '#403E3A' : '#E2DCD0')}">${THEME.dots(t).slice(0, 3).map(c => `<i style="background:${c}"></i>`).join('')}</span>`
+function themeTile(t, side) {
+  const v = THEME.vars(t), ink = v['--ink'] || t.ink, mute = v['--mute'] || (t.dark ? '#A09B92' : '#6F6A61'), line = v['--line2'] || (t.dark ? '#403E3A' : '#E2DCD0'), d = THEME.dots(t), here = THEME.now() === t, kept = THEME.look()[side] === t.id
+  return `<button class="theme${here ? ' on' : ''}" data-act="theme" data-id="${t.id}" title="${esc(t.name)}${kept && !here ? `: for when the Mac is ${side}` : ''}">
+    <span class="th-pv" style="background:${t.bg};border-color:${line}"><span style="background:${t.side};border-color:${line}"><i style="background:${d[0]}"></i><i style="background:${mute}"></i><i style="background:${mute}"></i></span><span><b style="color:${ink}">Aa</b><em>${d.map(c => `<i style="background:${c}"></i>`).join('')}</em></span></span>
+    <span class="ell">${esc(t.name)}</span>${here || kept ? tick('', !here) : ''}</button>`
+}
+async function pickTheme(id) { const o = await call('themePick', id); if (o) S.settings.look = o }
 // A bee drawn in a skin other than the one in use, for the previews
-const PREVIEW = { bee: [1, 4, 0, 3], maid: [0, 12, 3, 11], butler: [0, 9, 7, 3] }          // the faces on the card of a skin
+const PREVIEW = { bee: [1, 4, 0, 3], maid: [0, 12, 3, 11], butler: [0, 9, 7, 3], witch: [0, 19, 5, 6], wizard: [0, 5, 16, 3], cat: [0, 3, 18, 22],
+  dog: [0, 1, 6, 3], animal: [0, 2, 3, 4], sea: [0, 2, 10, 8], robot: [1, 3, 4, 7] }          // the faces on the card of a skin
 const beeAs = (id, ...a) => { const k = SKIN; SKIN = id; try { return beeSvg(...a) } finally { SKIN = k } }
 function renderSettings() {
   if (view !== 'settings') return
@@ -1083,15 +1130,23 @@ function renderSettings() {
   const status = u ? (u.state === 'downloading' ? `Downloading ${esc(u.version)}…` : u.state === 'installing' ? 'Restarting…' : `Version ${esc(u.version)} is out`) : prefsNote || 'You have the latest version'
   const skin = ([id, k]) => `<button class="skin${SKIN === id ? ' on' : ''}" data-act="skin" data-id="${id}">
     <div class="skin-pv">${(PREVIEW[id] || [4, 1, 2, 5]).map((n, i) => beeAs(id, FACES[id] ? { face: String(n), color: c[FACES[id][n][1]] } : c[n], ['happy', 'grin', 'sleep', 'love'][i], 50)).join('')}</div>
-    <div class="skin-nm"><b class="round">${esc(k.name)}</b>${SKIN === id ? `<span class="skin-on">${ICON.check}In use</span>` : ''}</div><div class="sub">${esc(k.about)}</div></button>`
+    <div class="skin-nm"><b class="round">${esc(k.name)}</b>${FACES[id] ? `<small title="${FACES[id].length} different characters">${FACES[id].length}</small>` : ''}</div><div class="sub">${esc(k.about)}</div>${SKIN === id ? tick('In use') : ''}</button>`
   const row = (label, sub, ctl) => `<div class="set-row"><div class="grow"><b>${label}</b><div class="sub">${sub}</div></div>${ctl}</div>`
   const chk = (key, on, label, sub, dis) => `<label class="set-row"><div class="grow"><b>${label}</b><div class="sub">${sub}</div></div><input type="checkbox" class="sw" data-pref="${key}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}></label>`
   setHtml($('#v-settings'), `
   <div class="page-head"><div class="grow"><h1 class="round">Settings</h1></div></div>
-  <div class="set-sec"><h3 class="round">Appearance</h3><div class="sub">Who the bees are drawn as, everywhere in the app. Every bee is a character of its own; right-click one to give it another look.</div>
+  <div class="set-sec"><h3 class="round">Theme</h3><div class="sub">The colours of the whole app, with the chats and the terminal. ⌘K ⌘T lists them too, and shows each one as you move through the list.</div>
+    ${row('Light or dark', 'With the Mac, the theme changes when the Mac does.', `<div class="seg">${[['system', 'With the Mac'], ['light', 'Light'], ['dark', 'Dark']].map(([m, l]) => `<button data-act="theme-mode" data-id="${m}" class="${THEME.look().mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
+    ${[['light', 'Light themes'], ['dark', 'Dark themes']].map(([side, l]) => `<h4>${l}</h4><div class="themes">${THEME.LIST.filter(t => t.dark === (side === 'dark')).map(t => themeTile(t, side)).join('')}</div>`).join('')}</div>
+  <div class="set-sec"><h3 class="round">Characters</h3><div class="sub">Who the bees are drawn as, everywhere in the app. Every bee is a character of its own; right-click one to give it another look.</div>
     <div class="skins">${Object.entries(SKINS).map(skin).join('')}</div>
-    ${storeHtml()}
+    ${storeHtml()}</div>
+  <div class="set-sec"><h3 class="round">Size</h3>
     ${row('Size of everything', 'Text, bees and buttons, in every window. ⌘+ and ⌘− do the same.', `<div class="seg"><button data-act="ui-scale" data-d="-1" title="Smaller">−</button><button data-act="ui-scale" data-d="0" title="Back to normal">${Math.round((st.uiScale || 1.1) * 100)}%</button><button data-act="ui-scale" data-d="1" title="Larger">+</button></div>`)}</div>
+  <div class="set-sec"><h3 class="round">Chats</h3>
+    ${chk('enterLine', st.enterLine, 'Enter starts a new line', '⌘↩ sends the message, in chats and in groups. Off: ↩ sends it, and ⇧↩ starts a new line.')}
+    ${chk('wrapCode', st.wrapCode, 'Wrap long lines of code', 'Off: a long line in a code block is scrolled sideways.')}
+    ${chk('quitAsk', st.quitAsk !== false, 'Ask before quitting while bees work', 'They stop when the app quits, and go on when it is open again.')}</div>
   <div class="set-sec"><h3 class="round">Daily report and spending</h3>
     ${row('Daily report', 'The Queen writes up the day at this time.', `<input type="time" data-set="reportTime" value="${esc(st.reportTime || '18:00')}">`)}
     ${row('Daily budget', 'Bees stop starting new rounds once the day has cost this much. Empty means no limit.', `<span class="set-unit">$<input type="number" data-set="budget" min="0" step="1" placeholder="No limit" value="${st.budget || ''}"></span>`)}</div>
@@ -1155,7 +1210,8 @@ const stickersHtml = () => Object.keys(STICKER).map(n => `<button data-act="room
 function applySkin(id) {
   setSkin(id); S.settings.skin = SKIN
   if ($('#room-stickers')) $('#room-stickers').innerHTML = stickersHtml()
-  buildHive(); buildDash(); reloadFrames(); show(view); renderRoomMeta(); if (R.open && curRoom()) renderRoom()
+  const at = $('#main').scrollTop          // show() starts a page at its top; here it is the same page, and the card just picked stays in sight
+  buildHive(); buildDash(); reloadFrames(); show(view); $('#main').scrollTop = at; renderRoomMeta(); if (R.open && curRoom()) renderRoom()
 }
 async function checkNow() {
   prefsNote = 'Checking…'; renderSettings()
@@ -1222,6 +1278,7 @@ async function openRoom(id, wide) {
   if (!R.entries[id]) { const got = await hive.call('room', id); R.entries[id] = got && !got.error ? got.entries || [] : [] }
   if (R.cur !== id) return
   renderRoom(true); renderHive()
+  $('#room-input').value = saved('text:room:' + id, ''); growRoom()
   $('#room-input').focus()
 }
 function closeRoom(moving) {
@@ -1474,7 +1531,7 @@ async function bootRoom() {
   R.rooms = S.rooms || []
   hive.on('update', u => { S.update = u; renderUpdate(); renderSettings() })
   hive.on('show-settings', () => show('settings'))
-  hive.on('skin', id => applySkin(id))
+  hive.on('skin', id => applySkin(id)); hive.on('settings', st => { S.settings = st; renderSettings() })
   hive.on('skins', o => skinsNow(o))
   hive.on('engines', list => { S.engines = list })
   renderUpdate()
@@ -1523,6 +1580,8 @@ async function boot() {
   hive.on('say', t => toast(t))
   hive.on('projects', p => { S.projects = p; renderProjects(); renderProject(); renderBee() })
   hive.on('ui-scale', v => { S.settings.uiScale = v; renderSettings() })
+  hive.on('look', o => { THEME.set(o); renderSettings() }); hive.on('themes', () => togglePal(true, true))
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderSettings)
   hive.on('open-bee', id => openBee(id))
   hive.call('beeWanted').then(id => { if (id && chatById(id)) openBee(id) })
   hive.on('feed', f => { S.feed = f; renderActivity(); renderSide() })

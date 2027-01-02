@@ -54,16 +54,22 @@ const clockIn = t => { const m = Math.max(0, Math.round((t - Date.now()) / 60000
 let qEdit = '', picks = new Set()
 function renderCards() { renderAsks(); renderLimit(); renderQueue(); renderSteps() }
 function renderAsks() {
-  const box = $('#asks'), q = (A.asks || [])[0], n = (A.asks || []).length, key = q ? q.id + n : ''
-  if (box._k === key) return
+  const box = $('#asks'), q = (A.asks || [])[0], n = (A.asks || []).length, key = q ? q.id : '', of = n > 1 ? `1 of ${n}` : ''
+  if (box._k === key) { if (q && box.querySelector('.n').textContent !== of) box.querySelector('.n').textContent = of; return }      // another question came in behind: what is being written here stays
   box._k = key; picks = new Set()
   if (!q) return void (box.innerHTML = '')
-  box.innerHTML = `<div class="approval ask1" tabindex="-1"><div class="ttl">${ICON.ask}<div class="grow">${esc(q.question).replace(/\n/g, '<br>')}</div>${n > 1 ? `<span>1 of ${n}</span>` : ''}${q.later ? `<button class="btn sm icon ghost" data-q="drop" title="Leave it">${ICON.x}</button>` : ''}</div>
-    ${q.options.length ? `<div class="opts">${q.options.map((o, i) => `<button class="opt" data-q="pick" data-i="${i}"><i>${i + 1}</i><span>${esc(o)}</span></button>`).join('')}</div>` : ''}
-    <div class="own"><input type="text" id="q-text" placeholder="${q.options.length ? 'Or write your own answer' : 'Your answer'}" spellcheck="false"><button class="btn primary" data-q="send">Answer</button></div></div>`
+  const had = saved(askKey(), null), mine = had && had.q === q.id ? had : { text: '', picks: [] }          // begun before the page was loaded again
+  for (const o of mine.picks) if (q.options.includes(o)) picks.add(o)
+  box.innerHTML = `<div class="approval ask1" tabindex="-1"><div class="ttl">${ICON.ask}<div class="grow">${esc(q.question).replace(/\n/g, '<br>')}</div><span class="n">${of}</span>${q.later ? `<button class="btn sm icon ghost" data-q="drop" title="Leave it">${ICON.x}</button>` : ''}</div>
+    ${q.options.length ? `<div class="opts">${q.options.map((o, i) => `<button class="opt${picks.has(o) ? ' on' : ''}" data-q="pick" data-i="${i}"><i>${i + 1}</i><span>${esc(o)}</span></button>`).join('')}</div>` : ''}
+    <div class="own"><input type="text" id="q-text" placeholder="${q.options.length ? 'Or write your own answer' : 'Your answer'}" spellcheck="false" value="${esc(mine.text)}"><button class="btn primary" data-q="send">Answer</button></div></div>`
   const at = document.activeElement
   if (document.hasFocus() && !input.value.trim() && (!at || at === document.body || at === input)) $(q.options.length ? '#asks .ask1' : '#q-text').focus()      // not away from something the user is writing in
 }
+// An answer that was begun is still there after a restart
+const askKey = () => 'ask:' + ID
+function keepAsk() { const q = (A.asks || [])[0], t = $('#q-text'); try { q && t && (t.value || picks.size) ? keep(askKey(), { q: q.id, text: t.value, picks: [...picks] }) : localStorage.removeItem(askKey()) } catch {} }
+$('#asks').addEventListener('input', keepAsk)
 async function answerNow(text) { const q = (A.asks || [])[0]; if (q && text) await call('answer', ID, q.id, text); input.focus() }
 $('#asks').addEventListener('click', e => {
   const b = e.target.closest('[data-q]'), q = (A.asks || [])[0]
@@ -72,7 +78,7 @@ $('#asks').addEventListener('click', e => {
   if (b.dataset.q === 'pick') {
     const o = q.options[+b.dataset.i]
     if (!q.many) return void answerNow(o)
-    picks.has(o) ? picks.delete(o) : picks.add(o); return void b.classList.toggle('on', picks.has(o))
+    picks.has(o) ? picks.delete(o) : picks.add(o); b.classList.toggle('on', picks.has(o)); return keepAsk()
   }
   answerNow([...q.options.filter(o => picks.has(o)), $('#q-text').value.trim()].filter(Boolean).join('; '))
 })
@@ -102,22 +108,29 @@ function renderQueue() {
   box._k = key
   if (!mine.some(q => q.id === qEdit)) qEdit = ''
   const btn = (a, icon, title) => `<button class="btn sm icon ghost" data-qa="${a}" title="${title}">${icon}</button>`
-  box.innerHTML = (mine.length || rest.length ? `<div class="qh"><b>${mine.length ? `Queued · ${mine.length}` : 'Next'}</b><span class="grow ell">${A.qhold && mine.length ? HELD[A.qhold] || 'On hold' : ''}${rest.length ? `${mine.length ? ' · ' : ''}${rest.length} more: ${esc([...new Set(rest.map(q => QWHY[q.why] || 'Run'))].join(', '))}` : ''}</span>${A.qhold && mine.length ? '<button class="btn sm primary" data-qa="resume">Send them</button>' : ''}${now ? '<button class="btn sm" data-qa="now" title="Interrupts the round (⌘↩)">Send now</button>' : ''}${mine.length ? '<button class="btn sm ghost" data-qa="clear">Clear</button>' : ''}</div>` : '')
+  box.innerHTML = (mine.length || rest.length ? `<div class="qh"><b>${mine.length ? `Queued · ${mine.length}` : 'Next'}</b><span class="grow ell">${A.qhold && mine.length ? HELD[A.qhold] || 'On hold' : qEdit ? 'They wait while you edit' : ''}${rest.length ? `${mine.length ? ' · ' : ''}${rest.length} more: ${esc([...new Set(rest.map(q => QWHY[q.why] || 'Run'))].join(', '))}` : ''}</span>${A.qhold && mine.length ? '<button class="btn sm primary" data-qa="resume">Send them</button>' : ''}${now ? '<button class="btn sm" data-qa="now" title="Interrupts the round (⌘↩)">Send now</button>' : ''}${mine.length ? '<button class="btn sm ghost" data-qa="clear">Clear</button>' : ''}</div>` : '')
     + mine.map(q => (qEdit === q.id ? `<div class="qc edit" data-qid="${q.id}"><textarea id="q-edit" rows="3" spellcheck="false">${esc(q.prompt)}</textarea><div class="row"><span class="grow"></span><button class="btn sm ghost" data-qa="cancel">Cancel</button><button class="btn sm primary" data-qa="save">Save</button></div></div>`
       : `<div class="qc" draggable="true" data-qid="${q.id}"><span class="tx">${esc(q.prompt.slice(0, 400))}</span>${btn('now', ICON.up, 'Send now: interrupts the round')}${btn('edit', ICON.edit, 'Edit')}${btn('remove', ICON.x, 'Remove')}</div>`)).join('')
   const t = $('#q-edit')
   if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) }
 }
 // Another card is opened while one is being edited: that one is saved first
-function qStart(id) { const was = qOpen(), v = was && $('#q-edit').value, q = was && (A.queue || []).find(x => x.id === was); if (q && was !== id && v.trim() && v !== q.prompt) qDo('edit', was, v); qEdit = id; $('#queue')._k = ''; renderQueue() }
+function qStart(id) { const was = qOpen(), v = was && $('#q-edit').value, q = was && (A.queue || []).find(x => x.id === was); qDo('hold', id); if (q && was !== id && v.trim() && v !== q.prompt) qDo('edit', was, v); qEdit = id; $('#queue')._k = ''; renderQueue() }
 const qDo = (op, id, arg) => call('queue', ID, op, id, arg)
-async function qSave() { const id = qEdit, v = $('#q-edit').value; qEdit = ''; $('#queue')._k = ''; if (!(await qDo('edit', id, v))) renderQueue() }
+async function qSave() {
+  const id = qEdit, v = $('#q-edit').value, r = await hive.call('queue', ID, 'edit', id, v)
+  qEdit = ''; $('#queue')._k = ''; renderQueue()
+  if (!r || !r.error) return
+  if ((A.queue || []).some(q => q.id === id)) return toast(r.error, 'err')
+  putText(v + (input.value ? '\n\n' : ''), true); toast('It was sent meanwhile. What you wrote is in the message box')
+}
+window.addEventListener('pagehide', () => { if (qEdit) hive.call('queue', ID, 'free', qEdit) })
 $('#queue').addEventListener('click', e => {
   const b = e.target.closest('[data-qa]'), c = e.target.closest('[data-qid]'), id = c && c.dataset.qid
   if (!b) { if (c && !c.classList.contains('edit') && getSelection().isCollapsed) qStart(id); return }
   const k = b.dataset.qa
   if (k === 'edit') qStart(id)
-  else if (k === 'cancel') { qEdit = ''; $('#queue')._k = ''; $('#queue').innerHTML = ''; renderQueue() }
+  else if (k === 'cancel') { qDo('free', qEdit); qEdit = ''; $('#queue')._k = ''; $('#queue').innerHTML = ''; renderQueue() }
   else if (k === 'save') qSave()
   else qDo(k, k === 'now' && !id ? (A.queue.find(q => q.mine) || {}).id : id)
 })
@@ -196,6 +209,7 @@ $('#pane-chat').addEventListener('contextmenu', e => {
   e.preventDefault()
   popMenu(e.clientX, e.clientY, [
     ...(sel ? [{ label: 'Copy', run: () => navigator.clipboard.writeText(sel) }, { label: 'Quote in the message', run: () => quote(sel) }] : [{ label: 'Copy', run: () => navigator.clipboard.writeText((a ? a.querySelector('.md') : u.querySelector('.u-box')).innerText) }]),
+    ...(a && a._text ? [{ label: 'Copy the answer as Markdown', run: () => navigator.clipboard.writeText(a._text) }] : []),
     ...(u ? [null, { label: 'Fork from here', run: () => forkAt(+u.dataset.t) }, { label: 'Go back to here…', run: () => goBack(+u.dataset.t) }] : []),
     null, { label: 'Fork this chat', run: () => forkAt(0) },
   ])
@@ -299,7 +313,7 @@ $('#changes').addEventListener('click', e => {
   if (op === 'save') { const t = f.querySelector('textarea').value.trim(), n = f._n; if (!t) return; NOTES = NOTES.filter(x => x.id !== n.id); NOTES.push({ ...n, id: n.id || Math.random().toString(36).slice(2, 9), text: t }); saveNotes(); renderChanges() }
   if (op === 'edit') noteForm(box, NOTES.find(x => x.id === box.dataset.nid))
   if (op === 'drop') { NOTES = NOTES.filter(x => x.id !== box.dataset.nid); saveNotes(); renderChanges() }
-  if (op === 'send') { act('run', notesText(), {}); NOTES = []; saveNotes(); renderChanges(); setTab('chat') }
+  if (op === 'send') act('run', notesText(), {}).then(r => { if (r) { NOTES = []; saveNotes(); renderChanges(); setTab('chat') } })          // they stay when the bee cannot start
 })
 $('#changes').addEventListener('keydown', e => { const f = e.target.closest('.dform'); if (!f || e.isComposing) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.querySelector('[data-n="save"]').click() } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); f.remove() } })
 const notesText = () => 'Please look at these notes on your changes:\n\n' + [...NOTES].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.from - b.from)).map(n => `File: ${n.file}\nLine${n.to !== n.from ? `s: ${n.from}-${n.to}` : `: ${n.from}`}${n.side === 'old' ? ' (removed)' : ''}\n${n.code.split('\n').map(l => '> ' + l).join('\n')}\nNote: ${n.text}`).join('\n\n')

@@ -85,7 +85,7 @@ window.addEventListener('message', e => {
   if (d.hive === 'up') { const f = from[1]; f._up = true; for (const m of f._say || []) f.contentWindow.postMessage({ hive: 'show', ...m }, '*'); delete f._say }
   if (d.hive === 'panel') togglePanel()
   if (d.hive === 'split') splitMenu(from[1])
-  if (d.hive === 'key' && /^[kjnti1-9]$/.test(d.key)) { window.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, metaKey: true, bubbles: true })) }
+  if (d.hive === 'key' && /^(?:[kjnti1-9]|[TA])$/.test(d.key)) { window.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, metaKey: true, shiftKey: !!d.shift, bubbles: true })) }
 })
 // In a small window the chat has the room, and the panel shows only when asked for
 let panelTight = false
@@ -125,8 +125,15 @@ function renderStrip() {
   setHtml($('#bee-strip'), `<div class="bts">${plain.map(tab).join('')}</div><button class="ib" data-act="tab-new" title="New chat, or open another bee">${ICON.plus}</button><span class="grow"></span>${panelOn() ? '' : `<button class="ib" data-act="bee-panel" title="Show the panel">${ICON.dock}</button>`}`)
   $('#bee-strip .bt.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })          // with many tabs open
 }
+// The tabs closed last, to open again. A chat deleted since is passed over
+const shutTabs = []
+function reopenTab() { let x; while ((x = shutTabs.pop()) && (!chatById(x.id) || beeTabs.includes(x.id)));  if (!x) return toast('No closed chat to open'); beeTabs.splice(Math.min(x.at, beeTabs.length), 0, x.id); openBee(x.id) }
+// The chats that wait for the user, the one waiting longest first; pressed again it goes on to the next
+const waitingNow = () => [...S.agents, ...(S.keeper ? [S.keeper] : []), ...S.chats].filter(chatWaits).sort((x, y) => chatAt(x) - chatAt(y))
+function nextWaiting() { const l = waitingNow(); if (!l.length) return toast('Nothing waits for you'); openBee(l[(l.findIndex(c => view === 'bee' && c.id === chatId) + 1) % l.length].id) }
 function closeTab(id) {
   const i = beeTabs.indexOf(id), next = beeTabs[i + 1] || beeTabs[i - 1]
+  if (i >= 0) { shutTabs.push({ id, at: i }); if (shutTabs.length > 20) shutTabs.shift() }
   beeTabs = beeTabs.filter(x => x !== id); saveTabs()
   if (id === splitId) splitId = ''
   if (id !== chatId) { dropFrame(id); laySplit(); tellView(); return renderStrip() }
@@ -165,7 +172,7 @@ const sec = (title, body, extra = '', n = 0) => { const k = title.replace(/<[^>]
 const prow = (icon, title, value, attrs = '') => `<${attrs ? 'button' : 'div'} class="pr" ${attrs}>${icon}<span class="t ell">${title}</span><span class="v ell">${value}</span></${attrs ? 'button' : 'div'}>`
 
 function soulHtml(a) {
-  if (soulEdit !== null) return sec('Who it is and what it does', `<textarea id="soul-text" rows="7" maxlength="8000" spellcheck="false" placeholder="You look after the checkout. You write small pull requests, run the tests first, and ask before touching payments.">${esc(soulEdit)}</textarea><div class="acts"><button class="btn sm primary" data-act="soul-save">Save</button><button class="btn sm" data-act="soul-cancel">Cancel</button><span class="faint hint">Given to it at the start of every session</span></div>`)
+  if (soulEdit !== null) return sec('Who it is and what it does', `<textarea id="soul-text" data-text="soul:${a.id}" rows="7" maxlength="8000" spellcheck="false" placeholder="You look after the checkout. You write small pull requests, run the tests first, and ask before touching payments.">${esc(soulEdit)}</textarea><div class="acts"><button class="btn sm primary" data-act="soul-save">Save</button><button class="btn sm" data-act="soul-cancel">Cancel</button><span class="faint hint">Given to it at the start of every session</span></div>`)
   return sec('Who it is and what it does', a.soul ? `<button class="soul" data-act="soul-edit" title="Click to edit">${esc(a.soul)}</button>` : '<button class="side-new" data-act="soul-edit">Describe its role, how it works, what it must not do…</button>', a.soul ? `<button class="btn sm icon ghost" data-act="soul-edit" title="Edit">${ICON.edit}</button>` : '')
 }
 const askCard = c => (c.approvals || []).map(x => `<div class="ask-card"><div class="ttl">${esc(c.name)} wants to use ${esc(x.tool)}${x.desc ? ` <span>· ${esc(x.desc)}</span>` : ''}</div><pre>${esc(x.input)}</pre><div class="acts"><button class="btn sm primary" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}" data-ok="1">Allow</button><button class="btn sm" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}" data-ok="1" data-always="1">Always</button><button class="btn sm danger" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}">Deny</button>${c.bee ? `<span class="grow"></span><button class="lnk ell" data-act="chat" data-id="${c.id}">${esc(chatName(c))}</button>` : ''}</div></div>`).join('')
@@ -392,7 +399,7 @@ function spaceMenu(e, id) {
   ])
 }
 document.addEventListener('keydown', e => {
-  if (e.target.id === 'soul-text') { if (e.metaKey && e.key === 'Enter') { e.preventDefault(); BEE_ACT['soul-save']() } if (e.key === 'Escape') BEE_ACT['soul-cancel']() }
+  if (e.target.id === 'soul-text') { if (e.metaKey && e.key === 'Enter') { e.preventDefault(); BEE_ACT['soul-save']() } if (e.key === 'Escape') { soulEdit = null; $('#bee-body')._h = ''; renderBee() } }          // Esc puts it away, and what was typed is there the next time
 })
 document.addEventListener('change', async e => {
   const t = e.target
@@ -447,9 +454,9 @@ const BEE_ACT = {
   'space-new': el => openSpace({ project: el.dataset.id }),
   'project-page': el => openProject(el.dataset.id),
   'project-add': el => { const r = el.getBoundingClientRect(), p = projById(el.dataset.id); showCtx({ clientX: r.left - 160, clientY: r.bottom + 4, preventDefault() {} }, [{ label: 'New workspace on a branch…', icon: ICON.branch, run: () => openSpace({ project: p.id }) }, { label: 'From a GitHub issue or PR…', icon: ICON.pr, run: () => { GH.project = p.id; taskTab = 'issue'; show('tasks') } }, { label: 'New bee here…', icon: ICON.plus, run: () => openHatch({ workspace: p.path }) }]) },
-  'soul-edit': () => { soulEdit = (byId(beeId) || {}).soul || ''; setHtml($('#bee-body'), ''); $('#bee-body')._h = ''; $('#bee-body').innerHTML = soulHtml(byId(beeId)); $('#soul-text').focus() },
-  'soul-save': async () => { const v = $('#soul-text').value; if (await call('setSoul', beeId, v)) { const a = byId(beeId); if (a) a.soul = v.trim(); soulEdit = null; toast('Saved'); renderBee() } },
-  'soul-cancel': () => { soulEdit = null; $('#bee-body')._h = ''; renderBee() },
+  'soul-edit': () => { soulEdit = unsaved('soul:' + beeId, (byId(beeId) || {}).soul || ''); setHtml($('#bee-body'), ''); $('#bee-body')._h = ''; $('#bee-body').innerHTML = soulHtml(byId(beeId)); $('#soul-text').focus() },
+  'soul-save': async () => { const v = $('#soul-text').value; if (await call('setSoul', beeId, v)) { const a = byId(beeId); if (a) a.soul = v.trim(); dropText('soul:' + beeId); soulEdit = null; toast('Saved'); renderBee() } },
+  'soul-cancel': () => { dropText('soul:' + beeId); soulEdit = null; $('#bee-body')._h = ''; renderBee() },
   'scope-all': () => { $('#scope .scope-list').hidden = true; $('#scope [data-act="scope-all"]').classList.add('on'); $('#scope [data-act="scope-some"]').classList.remove('on') },
   'scope-some': () => { $('#scope .scope-list').hidden = false; $('#scope [data-act="scope-some"]').classList.add('on'); $('#scope [data-act="scope-all"]').classList.remove('on') },
   project: el => projectChat(el.dataset.id),

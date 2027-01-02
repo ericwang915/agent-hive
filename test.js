@@ -174,7 +174,7 @@ process.stdin.on('data', x => { b += x; for (let i; (i = b.indexOf('\\n')) >= 0;
       const ls = out.trim().split('\n').map(l => JSON.parse(l)); eq([ls.at(-1).type, ls.at(-1).result.length], ['result', 40 * 8000 + 10 + 60 + 39])
       const b = go('on'); await new Promise(r => b.stdout.once('data', r)); await new Promise(r => setTimeout(r, 300)); b.stdout.destroy(); const pid = +fs.readFileSync(log, 'utf8'), up = () => { try { process.kill(pid, 0); return true } catch { return false } }; for (let i = 0; i < 40 && up(); i++) await new Promise(r => setTimeout(r, 100)); eq(up(), false); b.kill('SIGKILL')
     } }
-  eq([{ id: 'claude' }, { id: 'hermes', asks: true }, { id: 'openclaw', asks: true, away: true }, { id: 'codex' }].map(e => [common.permsOf(e).length, common.permAs(e, 'plan')]), [[4, 'plan'], [3, 'safe'], [1, 'full'], [2, 'safe']])
+  eq([{ id: 'claude' }, { id: 'hermes', asks: true }, { id: 'openclaw', asks: true, away: true }, { id: 'codex' }].map(e => [common.permsOf(e).length, common.permAs(e, 'plan')]), [[5, 'plan'], [3, 'safe'], [1, 'full'], [2, 'safe']])
   eq(c({ engine: 'antigravity' }), { cmd: 'agy', args: ['-p', 'hi', '--output-format', 'stream-json', '--dangerously-skip-permissions'] })
   eq(c({ engine: 'antigravity', permission: 'safe', model: 'gemini-4-neon-high', sessionId: 'c-1' }).args, ['-p', 'hi', '--output-format', 'stream-json', '--model', 'gemini-4-neon-high', '--mode', 'accept-edits', '--conversation', 'c-1'])
   eq(c({ engine: 'dsh' }), { cmd: 'dsh', args: ['--profile', 'headless', '--json', '--permission-mode', 'danger-full-access', '--approval-policy', 'never', '--', 'hi'] })
@@ -768,57 +768,83 @@ const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf
   { // skins: the classic bee is drawn; the others are pictures, a different character for every bee
     const cm = require('./common.js'), fs = require('fs'), path = require('path'), has = (f, x) => assert.ok(f.includes(`href="${x}"`), f.slice(0, 400))
     cm.setSkin('classic'); assert.ok(cm.stickerSvg('ok', '#abc').includes('#abc') && cm.stickerSvg('nope') === '')
-    eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'classic', 'maid']); eq(cm.SKIN_COLORS.length, 8)
+    const own = Object.keys(cm.SKINS); eq(own, require('./skinstore').BUILT_IN); eq(Object.keys(cm.FACES).length, 10); eq(own.filter(k => !cm.FACES[k]), ['classic']); eq(cm.SKIN_COLORS.length, 8)
     eq([cm.skinIdx('#9CC9F0'), cm.skinIdx('#F6C86B'), cm.skinIdx('#9dc8ee')], [1, 5, 1])
     for (const [id, set] of Object.entries(cm.FACES)) {
-      eq(new Set(set.map(f => f[0])).size, set.length, 'every kind has a name of its own'); assert.ok(set.every(f => cm.SKIN_COLORS[f[1]]))
+      eq(new Set(set.map(f => f[0])).size, set.length, 'every kind has a name of its own'); eq([...new Set(set.map(f => f[1]))].sort(), [0, 1, 2, 3, 4, 5, 6, 7], id + ': one for each colour')
       eq(fs.readdirSync(path.join(__dirname, 'skins', id)).sort(), [...set.map((_, i) => i + '.webp'), 'q.webp'].sort(), id + ': one picture for each')
     }
     cm.setSkin('maid')
     has(cm.beeSvg({ face: '7', color: '#9CC9F0' }), 'skins/maid/7.webp'); has(cm.beeSvg({ face: '7', color: '#9CC9F0' }, 'sad', 44, false, 'error'), 'skins/maid/7.webp')
-    has(cm.beeSvg({ face: '26', color: '#9CC9F0' }), 'skins/maid/0.webp'); has(cm.beeSvg({ face: 'bee/1', color: '#9CC9F0' }), 'skins/bee/1.webp')
+    has(cm.beeSvg({ face: '35', color: '#9CC9F0' }), 'skins/maid/0.webp'); has(cm.beeSvg({ face: 'bee/1', color: '#9CC9F0' }), 'skins/bee/1.webp')
     has(cm.beeSvg('#9CC9F0'), `skins/maid/${cm.FACES.maid.findIndex(f => f[1] === 1)}.webp`); has(cm.beeSvg('#F6C86B', 'happy', 44, true), 'skins/maid/q.webp')
     assert.ok(cm.stickerSvg('ok', { face: '3', color: '#F2A97E' }).includes('skins/maid/3.webp') && cm.stickerSvg('ok', '#F2A97E').includes('#3FA66B'))
     // a new bee is a kind nobody is yet, one that goes with its colour while there is one
     // Dreamer, Gardener and the Librarian: three different ones in every set, and the first bees do not look like any of them
-    for (const id of ['bee', 'maid', 'butler']) { cm.setSkin(id); const at = [{ staff: 'dreamer' }, { staff: 'gardener' }, { keeper: true }].map(w => cm.faceAt(w)[1]), b = []; eq(new Set(at).size, 3); for (let i = 0; i < 12; i++) b.push({ face: cm.freeFace(b, cm.SKIN_COLORS[i % 8]) }); assert.ok(!b.some(x => at.includes(+x.face))) }
+    for (const id of Object.keys(cm.FACES)) { cm.setSkin(id); const at = [{ staff: 'dreamer' }, { staff: 'gardener' }, { keeper: true }].map(w => cm.faceAt(w)[1]), b = []; eq(new Set(at).size, 3); for (let i = 0; i < 12; i++) b.push({ face: cm.freeFace(b, cm.SKIN_COLORS[i % 8]) }); assert.ok(!b.some(x => at.includes(+x.face))) }
     eq(cm.faceAt({ keeper: true, face: '3' })[1], 3); cm.setSkin('bee')
-    const hive = []; for (let i = 0; i < 26; i++) hive.push({ face: cm.freeFace(hive, cm.SKIN_COLORS[i % 8], 'bee') })
-    eq(new Set(hive.map(b => b.face)).size, 26); eq(hive.slice(0, 8).map(b => cm.FACES.bee[b.face][1]), [0, 1, 2, 3, 4, 5, 6, 7]); assert.ok(cm.FACE.test(cm.freeFace(hive, '#9CC9F0', 'bee')))
+    const hive = []; for (let i = 0; i < 36; i++) hive.push({ face: cm.freeFace(hive, cm.SKIN_COLORS[i % 8], 'bee') })
+    eq(new Set(hive.map(b => b.face)).size, 36); eq(hive.slice(0, 8).map(b => cm.FACES.bee[b.face][1]), [0, 1, 2, 3, 4, 5, 6, 7]); assert.ok(cm.FACE.test(cm.freeFace(hive, '#9CC9F0', 'bee')))
     eq(['3', 'maid/3', 'x/../3', '', 'maid/', '1234'].map(f => cm.FACE.test(f)), [true, true, false, false, false, false])
     cm.setSkin('nope'); has(cm.beeSvg({ face: '2', color: '#9CC9F0' }), 'skins/bee/2.webp')
     // extra skins the user installed are one character in eight colours, read from their own folder, and go away again
-    cm.addSkins([{ id: 'cat', name: 'Cat', about: 'x', loops: ['run'], dir: 'file:///data/skins/cat' }, { id: 'bee', name: 'not this one' }])
-    eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'cat', 'classic', 'maid']); cm.setSkin('cat')
-    has(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'running'), 'file:///data/skins/cat/1/happy.webp'); has(cm.beeSvg({ face: '5', color: '#9CC9F0' }, 'sleep', 44, false, 'paused'), 'file:///data/skins/cat/1/flat.webp')
-    eq(['file:///data/skins/cat/3/happy.webp', 'skins/maid/12.webp', 'skins/butler/q.webp', 'skins/bee/0.webp', 'x.png'].map(cm.skinFallback), ['skins/bee/3.webp', 'skins/bee/12.webp', 'skins/bee/q.webp', '', ''])
-    cm.addSkins([]); eq(Object.keys(cm.SKINS).sort(), ['bee', 'butler', 'classic', 'maid']); has(cm.beeSvg({ face: 'cat/2', color: '#FFD27A' }), 'skins/bee/0.webp')          // a removed skin falls back to the bees
+    cm.addSkins([{ id: 'snail', name: 'Snail', about: 'x', loops: ['run'], dir: 'file:///data/skins/snail' }, { id: 'bee', name: 'not this one' }])
+    eq(Object.keys(cm.SKINS), [...own, 'snail']); cm.setSkin('snail')
+    has(cm.beeSvg('#9CC9F0', 'happy', 44, false, 'running'), 'file:///data/skins/snail/1/happy.webp'); has(cm.beeSvg({ face: '5', color: '#9CC9F0' }, 'sleep', 44, false, 'paused'), 'file:///data/skins/snail/1/flat.webp')
+    eq(['file:///data/skins/snail/3/happy.webp', 'skins/maid/12.webp', 'skins/butler/q.webp', 'skins/bee/0.webp', 'x.png'].map(cm.skinFallback), ['skins/bee/3.webp', 'skins/bee/12.webp', 'skins/bee/q.webp', '', ''])
+    cm.addSkins([]); eq(Object.keys(cm.SKINS), own); has(cm.beeSvg({ face: 'snail/2', color: '#FFD27A' }), 'skins/bee/0.webp')          // a removed skin falls back to the bees
     cm.setSkin('classic')
+  }
+  { // colour themes: every one sets every token, and its text can be read wherever it may stand
+    const T = require('./themes.js'), css = ['style.css', 'shell.css', 'chat.css'].map(f => require('fs').readFileSync(require('path').join(__dirname, f), 'utf8')), dark = css.map(s => (s.match(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/) || [])[1]).join(';')
+    const tokens = [...dark.matchAll(/(--[a-zA-Z0-9-]+):/g)].map(m => m[1]).filter(k => !['--shadow', '--pop', '--dlg', '--c-head'].includes(k)); assert.ok(tokens.length > 50, 'the tokens of the dark side: ' + tokens.length)
+    eq(new Set(T.LIST.map(t => t.id)).size, T.LIST.length); eq(new Set(T.LIST.map(t => t.name)).size, T.LIST.length); eq([T.LIST[0].id, T.LIST.filter(t => !t.dark).length, T.LIST.filter(t => t.dark).length], ['hive', 12, 18])
+    const over = (wash, g) => { const m = wash.match(/[\d.]+/g).map(Number), b = [1, 3, 5].map(i => parseInt(g.slice(i, i + 2), 16)); return '#' + b.map((v, i) => Math.round(v * (1 - m[3]) + m[i] * m[3]).toString(16).padStart(2, '0')).join('') }
+    for (const t of T.LIST) {
+      assert.ok(t.ansi || t.own); eq(T.dots(t).length, 4)
+      const v = T.vars(t), at = (k, ks, want) => { for (const g of ks) assert.ok(T.contrast(v[k], g) >= want, `${t.name}: ${k} ${v[k]} on ${g} is ${T.contrast(v[k], g).toFixed(2)}, not ${want}`) }
+      if (t.own) { eq(v, {}); continue }
+      eq(tokens.filter(k => !v[k]), [], t.name + ' sets every colour the dark side sets'); eq(t.ansi.length, 16); assert.ok(t.ansi.every(c => /^#[0-9A-F]{6}$/.test(c)))
+      eq(Object.keys(T.term(t)).length, 16)
+      const calm = ['--bg', '--side', '--card', '--soft', '--user'].map(k => v[k]), lit = ['--hov', '--sel', '--act'].flatMap(w => calm.slice(0, 3).map(g => over(v[w], g)))
+      at('--ink', calm.slice(0, 2), 7); at('--ink', [...calm, ...lit], 5.3); at('--ink2', calm, 5.5); at('--mute', calm, 4.5); at('--faint', calm, 3); at('--clay-ink', [...calm, v['--clay-soft']], 4.5)
+      for (const k of ['--ink2', '--mute', '--clay-ink']) at(k, lit, 3.5)
+      for (const k of ['red', 'green', 'blue', 'teal', 'night', 'off', 'amber']) at(`--${k}-ink`, [v[`--${k}-soft`], ...calm], 4.5)
+      at('--on-pri', [v['--pri'], v['--pri-h']], 4.5); at('--team-ink', [v['--team']], 4.5); at('--c-relay-ink', [v['--c-relay']], 4.5); at('--c-add-ink', [v['--c-add']], 4.5); at('--c-del-ink', [v['--c-del']], 4.5); at('--ink', [v['--c-add'], v['--c-del'], v['--honey-soft']], 5)
+      for (const k of ['--acc', '--clay', '--amber', '--g-concept', '--g-entity', '--g-comparison', '--g-overview', '--g-summary', '--h-run', '--h-think', '--h-help']) at(k, calm.slice(0, 1), 3)
+      assert.ok(T.contrast(v['--ink'], v['--bg']) > T.contrast(v['--ink2'], v['--bg']) && T.contrast(v['--ink2'], v['--bg']) > T.contrast(v['--mute'], v['--bg']) && T.contrast(v['--mute'], v['--bg']) > T.contrast(v['--faint'], v['--bg']), t.name + ': what matters more stands out more')
+    }
+    const o = { mode: 'system', light: 'hive', dark: 'hive-dark' }
+    eq(T.clean(null), o); eq(T.clean({ mode: 'x', light: 'dracula', dark: 'nope' }), o)
+    eq(T.choose(o, 'nord', true), { ...o, dark: 'nord' }, 'the Mac is dark: goes on changing with it'); eq(T.choose(o, 'nord', false), { ...o, mode: 'dark', dark: 'nord' }, 'the Mac is light: shown all the same')
+    eq(T.choose({ ...o, mode: 'light' }, 'nord', false).mode, 'dark'); eq(T.choose(o, 'nope', true), o)
+    // no colour of text written down in the style sheets beside the tokens, or a theme could not reach it
+    for (const s of css) for (const m of s.replace(/:root \{[^}]*\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/[^-]color: (#[0-9a-fA-F]{3,8})/g)) assert.ok(['#fff'].includes(m[1]), m[0])
   }
   ;(async () => { // skin packs: only a listed skin with the right checksum and nothing but pictures in it gets installed
     const st = require('./skinstore'), fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process')
-    eq(st.meta({ id: 'cat', name: ' Cat <b>', about: 'a\ncat', loops: ['run', 'fly'] }), { id: 'cat', name: 'Cat  b', about: 'a cat', loops: ['run'] })
-    eq([st.meta({ id: 'maid', name: 'x' }), st.meta({ id: '../x', name: 'x' }), st.meta({ id: 'cat' })], [null, null, null])
+    eq(st.meta({ id: 'snail', name: ' Cat <b>', about: 'a\ncat', loops: ['run', 'fly'] }), { id: 'snail', name: 'Cat  b', about: 'a cat', loops: ['run'] })
+    eq([st.meta({ id: 'maid', name: 'x' }), st.meta({ id: '../x', name: 'x' }), st.meta({ id: 'snail' })], [null, null, null])
     const sha = 'a'.repeat(64), res = o => ({ ok: true, status: 200, json: async () => o })
-    const cat = await st.catalog(async () => res({ skins: [{ id: 'cat', name: 'Cat', sha256: sha, size: 5, preview: 'https://evil/x', zip: 'https://evil/y' }, { id: 'cat', name: 'Twice', sha256: sha }, { id: 'dog', name: 'Dog', sha256: 'nope' }, { id: 'bee', name: 'Bee', sha256: sha }] }))
-    eq(cat, [{ id: 'cat', name: 'Cat', about: '', loops: [], sha256: sha, size: 5, preview: st.BASE + 'cat.webp' }])
+    const cat = await st.catalog(async () => res({ skins: [{ id: 'snail', name: 'Cat', sha256: sha, size: 5, preview: 'https://evil/x', zip: 'https://evil/y' }, { id: 'snail', name: 'Twice', sha256: sha }, { id: 'slug', name: 'Dog', sha256: 'nope' }, { id: 'bee', name: 'Bee', sha256: sha }] }))
+    eq(cat, [{ id: 'snail', name: 'Cat', about: '', loops: [], sha256: sha, size: 5, preview: st.BASE + 'snail.webp' }])
     eq(await st.catalog(async () => ({ ok: false, status: 404 })), [])
     if (process.platform !== 'darwin') return          // packing and unpacking use ditto
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skin-test-')), root = path.join(tmp, 'root')
     try {
-      const src = path.join(tmp, 'cat'), pic = fs.readFileSync(path.join(__dirname, 'skins', 'maid', '0.webp'))
+      const src = path.join(tmp, 'snail'), pic = fs.readFileSync(path.join(__dirname, 'skins', 'maid', '0.webp'))
       for (let c = 0; c < 8; c++) { fs.mkdirSync(path.join(src, String(c)), { recursive: true }); for (const n of [...st.MOODS, 'a-run', 'a-idle', 'a-sleep']) fs.writeFileSync(path.join(src, String(c), n + '.webp'), pic) }
-      fs.writeFileSync(path.join(src, 'skin.json'), JSON.stringify({ id: 'cat', name: 'Cat', about: 'A cat', loops: st.LOOPS }))
+      fs.writeFileSync(path.join(src, 'skin.json'), JSON.stringify({ id: 'snail', name: 'Cat', about: 'A cat', loops: st.LOOPS }))
       const zip = path.join(tmp, 'cat.zip'); execFileSync('ditto', ['-c', '-k', '--keepParent', src, zip])
-      const e = { id: 'cat', name: 'Cat', sha256: await st.sha256(zip) }
+      const e = { id: 'snail', name: 'Cat', sha256: await st.sha256(zip) }
       await assert.rejects(st.unpack(zip, { ...e, sha256: sha }, root), /does not match/)
-      await assert.rejects(st.unpack(zip, { ...e, id: 'dog' }, root), /not the skin/)
+      await assert.rejects(st.unpack(zip, { ...e, id: 'slug' }, root), /not the skin/)
       eq((await st.unpack(zip, e, root)).loops, ['run', 'idle', 'sleep'])
       const got = st.installed(root)
-      eq(got.map(k => [k.id, k.name, k.loops.length]), [['cat', 'Cat', 3]]); assert.ok(got[0].dir.startsWith('file://') && got[0].dir.endsWith('/root/cat'))
-      fs.writeFileSync(path.join(root, 'cat', '0', 'run.sh'), 'x'); eq(st.installed(root), [], 'a skin folder with anything but pictures in it is not used')
-      fs.rmSync(path.join(root, 'cat', '0', 'run.sh')); fs.writeFileSync(path.join(root, 'cat', '0', 'happy.webp'), 'not a picture'); eq(st.installed(root), [])
-      st.remove('cat', root); eq(fs.existsSync(path.join(root, 'cat')), false); assert.throws(() => st.remove('maid', root)); assert.throws(() => st.remove('../x', root))
+      eq(got.map(k => [k.id, k.name, k.loops.length]), [['snail', 'Cat', 3]]); assert.ok(got[0].dir.startsWith('file://') && got[0].dir.endsWith('/root/snail'))
+      fs.writeFileSync(path.join(root, 'snail', '0', 'run.sh'), 'x'); eq(st.installed(root), [], 'a skin folder with anything but pictures in it is not used')
+      fs.rmSync(path.join(root, 'snail', '0', 'run.sh')); fs.writeFileSync(path.join(root, 'snail', '0', 'happy.webp'), 'not a picture'); eq(st.installed(root), [])
+      st.remove('snail', root); eq(fs.existsSync(path.join(root, 'snail')), false); assert.throws(() => st.remove('maid', root)); assert.throws(() => st.remove('../x', root))
     } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })().catch(e => { console.error(e); process.exit(1) })
   // Queen dispatches and group mentions never trigger a relay
@@ -1236,6 +1262,27 @@ fs.rmSync(tmp, { recursive: true, force: true })
   eq([r.rows.map(x => x.id), r.older.map(x => x.id)], [['ask', 'run', 'new', 'tab'], ['auto', 'old1', 'old2']])
   eq([common.titleFrom('## Fix the *login* page\nmore'), common.titleFrom('x'.repeat(60)).length], ['Fix the login page', 48])
 }
+{ // the scripts of a page share one scope: a name two of them declare leaves the page blank
+  for (const page of ['index.html', 'chat.html']) {
+    const own = [...fs.readFileSync(path.join(__dirname, page), 'utf8').matchAll(/<script src="([\w-]+\.js)"/g)].map(m => m[1])
+    assert.ok(own.length > 5); new (require('vm').Script)(own.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n;\n'), { filename: page })
+  }
+}
+{ // the message box: what Enter does, lists that go on, and what a reply looks like
+  const e = (metaKey, shiftKey) => ({ metaKey: !!metaKey, shiftKey: !!shiftKey }), d = common.enterDoes
+  eq([d(e(), 'hi'), d(e(0, 1), 'hi'), d(e(1), 'hi'), d(e(), '```js\na'), d(e(), '```js\na\n```'), d(e(1), '```\na'), d(e(), 'hi', true), d(e(1), 'hi', true), d(e(1, 1), 'hi', true)], ['send', 'line', 'now', 'line', 'send', 'now', 'line', 'send', 'now'])
+  eq(['- a', '- ', '1. x', 'y\n  9) y', '- [x] z', 'plain', '```\n  foo', '-x'].map(s => common.nextLine(s)).map(x => [x.cut, x.add]), [[0, '\n- '], [2, ''], [0, '\n2. '], [0, '\n  10) '], [0, '\n- [ ] '], [0, '\n'], [0, '\n  '], [0, '\n']])
+  const md = common.mdRules(require('marked')).marked, links = s => [...md.parse(s, { gfm: true, breaks: true }).matchAll(/href="([^"]*)"/g)].map(m => decodeURI(m[1]))
+  eq(links('看 https://example.com/abc，然后 (https://a.com/x)、https://b.com/y； https://x.com/abc的说明 www.qq.com。 https://zh.wikipedia.org/wiki/蜜蜂 是'), ['https://example.com/abc', 'https://a.com/x', 'https://b.com/y', 'https://x.com/abc', 'http://www.qq.com', 'https://zh.wikipedia.org/wiki/蜜蜂'])
+  eq(md.parse('**a** *b* `c` ~~d~~ [e](f)').trim(), '<p><strong>a</strong> <em>b</em> <code>c</code> <del>d</del> <a href="f">e</a></p>')
+  for (const s of ['*a **b ', '_a __b ', '~~a ~b ', '`a ``b ', '[a](', '*.js, ']) { const t = Date.now(); md.parse(s.repeat(6000)); assert.ok(Date.now() - t < 1500, `${s} took ${Date.now() - t} ms`) }          // a page that stands still for a minute
+  eq(['https://a', 'obsidian://x', 'mailto:a@b', '/a/b', '#wiki/x', 'a.md', 'javascript:alert(1)', 'shortcuts://run', 'vbscript:1'].map(u => common.MD_LINKS.test(u)), [true, true, true, true, true, true, false, false, false])
+  eq(common.noMarks('## Done\n\n**All** pass, see [the log](https://x.y) and `npm test`.\n- *one*\n- 2 * 3 * 4'), 'Done\nAll pass, see the log and npm test.\none\n2 * 3 * 4')
+  eq(core.bare('\x1b[32mok\x1b[0m 10%\r 50%\rdone\r\n\x1b]0;t\x07x'), 'done\nx')
+  eq(core.chatMd('Plan', 'Mochi', [{ role: 'user', text: 'Hi' }, { role: 'system', text: 'x' }, { role: 'assistant', text: 'One' }, { role: 'assistant', text: 'sub', sub: true }, { role: 'assistant', text: 'Two' }, { role: 'ask', text: 'Which?', options: ['a', 'b'] }, { role: 'shell', text: 'ls', out: '```' }]), '# Plan\n\n## You\n\nHi\n\n## Mochi\n\nOne\n\nTwo\n\nWhich?\n\n- a\n- b\n\n## You\n\n````\n$ ls\n```\n````\n')
+  const perm = p => { const x = core.command({ engine: 'claude', workspace: '/tmp', permission: p }, 'x').args; return x[x.indexOf('--permission-mode') + 1] }
+  eq([perm('auto'), perm('safe'), perm('plan'), common.permAs({ id: 'codex' }, 'auto')], ['auto', 'acceptEdits', 'plan', 'safe'])
+}
 { // desk: tasks, automations, questions, asking and handing over, looking around, going back, workspaces
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-'))), dir = path.join(root, 'shop'), logs = path.join(root, 'logs'), { asChat } = common
   fs.mkdirSync(dir); fs.mkdirSync(logs)
@@ -1388,6 +1435,11 @@ fs.rmSync(tmp, { recursive: true, force: true })
     x.precheck = ''; x.lastSchedKey = ''; x.grace = 60; desk.autoTick(new Date('2027-01-05T15:00')); eq(x.runs[0].st, 'missed'); x.lastSchedKey = ''; desk.autoTick(new Date('2027-01-06T09:30')); eq(x.runs[0].st, 'running'); end(S.chats[1], 'ok')
     // the Mac was off over midnight: a run that is not too late still runs, and the clock going back starts nothing twice
     x.schedule = { mode: 'daily', time: '23:30' }; x.lastSchedKey = '2027-01-06 23:30'; desk.autoTick(new Date('2027-01-08T00:10')); eq([x.lastSchedKey, x.runs[0].st], ['2027-01-07 23:30', 'running']); end(S.chats[2], 'ok'); const had = x.runs.length; desk.autoTick(new Date('2027-01-07T20:00')); eq(x.runs.length, had); ran.length = 0
+    // several are late after a night: two start now, the others on the next tick. A run on a model of its own
+    { const late = [1, 2, 3, 4].map(n => ({ ...x, id: 'late' + n, label: 'Late', runs: [], where: 'new', lastSchedKey: '2027-01-07 06:00', schedule: { mode: 'daily', time: '06:00' }, grace: 720, on: true, precheck: '' })), was = S.autos, set = []
+      Object.assign(late[0], { engine: 'claude', model: 'haiku', effort: 'low' }); S.autos = late; h.setModel = (c, o) => set.push([c.auto, o.model, o.effort])
+      const st = () => late.map(a => a.runs.length); desk.autoTick(new Date('2027-01-08T09:00')); eq(st(), [1, 1, 0, 0]); desk.autoTick(new Date('2027-01-08T09:01')); eq([st(), set], [[1, 1, 1, 1], [['late1', 'haiku', 'low']]])
+      S.chats = S.chats.filter(c => !/^late/.test(c.auto)); busy.clear(); S.autos = was; ran.length = 0 }
     // paused while its check ran, or started twice at once: not run
     x.precheck = 'true'; const p1 = desk.autoRun(x, {}); eq(desk.autoGoing(x), true); desk.autoSet(x.id, 'off'); await p1; eq([x.runs.length, ran.length], [had, 0]); desk.autoSet(x.id, 'on'); x.precheck = ''
     // set up in a chat with fewer rights than the bee: the runs have no more; not at all in work that came from another bee
@@ -1438,6 +1490,13 @@ fs.rmSync(tmp, { recursive: true, force: true })
     eq([sp.branch, sp.base, fs.existsSync(path.join(sp.path, 'a.txt')), fs.existsSync(path.join(sp.path, 'ready')), c9.workspace, ran[ran.length - 1].prompt], ['dark-mode', 'main', true, true, sp.path, 'Start'])
     eq(desk.spaceInfo(sp.id), { dirty: true, ahead: 0 }); assert.throws(() => desk.spaceRemove(sp.id), /working in it/); busy.clear(); c9.limit = { until: Date.now() + 1e6, auto: true }; desk.spaceRemove(sp.id); eq([c9.limit, c9.status, c9.carry], [undefined, 'stopped', 'told'])
     eq([fs.existsSync(sp.path), S.spaces, c9.workspace, g('branch', '--list', 'dark-mode').trim()], [false, [], dir, 'dark-mode']); await assert.rejects(desk.spaceNew({ project: 'p1', name: 'x', bee: 'b1', branch: '--bad' }), /branch name/)
+    // the branch is behind its origin: a workspace starts from the origin. One with commits of its own starts from itself
+    { const far = path.join(root, 'far.git'), other = path.join(root, 'other-clone'); execFileSync('git', ['init', '--bare', '-b', 'main', far], { stdio: 'ignore' }); g('remote', 'add', 'origin', far); g('push', '-q', '-u', 'origin', 'main')
+      execFileSync('git', ['clone', '-q', far, other], { stdio: 'ignore' }); const o = (...a) => execFileSync('git', a, { cwd: other, stdio: 'ignore' }); o('config', 'user.email', 't@t'); o('config', 'user.name', 't'); fs.writeFileSync(path.join(other, 'new.txt'), 'x'); o('add', '.'); o('commit', '-m', 'second'); o('push', '-q')
+      await desk.spaceNew({ project: 'p1', name: 'From far', bee: 'b1' }); const s1 = S.spaces.at(-1); eq([s1.base, fs.existsSync(path.join(s1.path, 'new.txt'))], ['origin/main', true])
+      g('commit', '--allow-empty', '-m', 'mine'); await desk.spaceNew({ project: 'p1', name: 'From here', bee: 'b1', base: 'main' }); const s2 = S.spaces.at(-1); eq([s2.base, fs.existsSync(path.join(s2.path, 'new.txt'))], ['main', false])
+      busy.clear(); await new Promise(r => setTimeout(r, 50)); for (const s of [s1, s2]) desk.spaceRemove(s.id); g('remote', 'remove', 'origin') }
+    eq(desk.latest([{ name: 'test', workflowName: 'CI', startedAt: '2027-01-01T10:00:00Z', conclusion: 'CANCELLED' }, { name: 'test', workflowName: 'CI', startedAt: '2027-01-01T11:00:00Z', conclusion: 'SUCCESS' }, { name: 'test', workflowName: 'Docs', conclusion: 'FAILURE' }, { context: 'deploy', state: 'PENDING' }]).map(c => c.conclusion || c.state), ['SUCCESS', 'FAILURE', 'PENDING'])
     // a bee from another agent's folder
     fs.mkdirSync(path.join(root, 'other/skills/tea'), { recursive: true }); fs.writeFileSync(path.join(root, 'other/SOUL.md'), '# Teabot\nYou make tea.'); fs.writeFileSync(path.join(root, 'other/skills/tea/SKILL.md'), '---\nname: tea\n---\nx')
     const pk = desk.peek(path.join(root, 'other')); eq([pk.name, pk.from, pk.skills.map(s => s.name)], ['Teabot', 'SOUL.md', ['tea']])

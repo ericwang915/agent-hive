@@ -63,7 +63,7 @@ function autoRowHtml(x) {
   return `<div class="au${open ? ' open' : ''}${x.on ? '' : ' off'}"><div class="au-h"><label class="sw" title="${x.on ? 'On' : 'Paused'}"><input type="checkbox" data-auto-on="${x.id}" ${x.on ? 'checked' : ''}><i></i></label>
     <button class="main" data-act="auto-fold" data-id="${x.id}">${beeFace(a, 28)}<span class="grow"><b class="ell">${esc(x.label)}</b><span class="sub ell">${esc(a.name)} · ${esc(x.schedule.mode === 'event' ? eventText(x.schedule.event, id => (byId(id) || {}).name) : schedText(x.schedule))}${x.by ? ` · set up by ${esc(x.by)}` : ''}</span></span></button>
     <span class="nx">${d ? `Next ${esc(whenText(d))}` : x.on && x.schedule.mode === 'event' ? 'Waiting' : x.on ? '' : 'Paused'}</span><span class="ls">${last ? runChip(last) : ''}</span><button class="btn sm" data-act="auto-run" data-id="${x.id}">Run now</button><button class="btn sm icon ghost" data-act="auto-more" data-id="${x.id}" title="More">${ICON.more}</button></div>
-  ${open ? `<div class="au-b"><div class="au-p">${esc(x.prompt)}</div><div class="mute">${x.where === 'home' ? 'Runs in the Home Chat' : 'Each run is a chat of its own'}${x.permission ? ` · with ${PERM[x.permission][0]}, as in the chat it was set up in` : ''}${x.precheck ? ` · only when <code>${esc(x.precheck)}</code> succeeds` : ''}${x.schedule.mode !== 'event' && x.schedule.mode !== 'interval' ? ` · ${x.grace ? `up to ${x.grace >= 120 ? Math.round(x.grace / 60) + ' hours' : x.grace + ' minutes'} late when the Mac was asleep` : 'however late, when the Mac was asleep'}` : ''}</div>
+  ${open ? `<div class="au-b"><div class="au-p">${esc(x.prompt)}</div><div class="mute">${x.where === 'home' ? 'Runs in the Home Chat' : `Each run is a chat of its own${x.engine === a.engine && (x.model || x.effort) ? `, on ${esc([x.model && modelName(eng(a.engine), x.model), x.effort && `${levelName(x.effort)} effort`].filter(Boolean).join(', '))}` : ''}`}${x.permission ? ` · with ${PERM[x.permission][0]}, as in the chat it was set up in` : ''}${x.precheck ? ` · only when <code>${esc(x.precheck)}</code> succeeds` : ''}${x.schedule.mode !== 'event' && x.schedule.mode !== 'interval' ? ` · ${x.grace ? `up to ${x.grace >= 120 ? Math.round(x.grace / 60) + ' hours' : x.grace + ' minutes'} late when the Mac was asleep` : 'however late, when the Mac was asleep'}` : ''}</div>
     <div class="au-t">Runs</div>${(x.runs || []).map(r => `<${r.chat && chatById(r.chat) ? `button data-act="chat" data-id="${r.chat}"` : 'div'} class="au-r"><span class="w">${esc(whenText(new Date(r.t)) || new Date(r.t).toLocaleString())}</span>${runChip(r)}<span class="grow ell">${esc(r.text || '')}</span><span class="faint">${r.ms ? fmtDur(r.ms) : ''}</span></${r.chat && chatById(r.chat) ? 'button' : 'div'}>`).join('') || '<div class="mute">It has not run yet</div>'}</div>` : ''}</div>`
 }
 // a bee's own schedule, set in its settings, stands on the list with the rest
@@ -96,17 +96,29 @@ function openAuto(o = {}) {
     <div class="field"><div class="lab">What it does each time</div><textarea id="fa-prompt" rows="5" spellcheck="false" placeholder="Look at the new issues and tell me which one to do first. If there is nothing new, there is nothing to report.">${esc(x ? x.prompt : o.prompt || '')}</textarea><div class="hint">When it finds nothing worth telling, the run stays quiet.</div></div>
     <div class="field"><div class="lab">When</div><div id="sec-sched"></div></div>
     <div class="field"><div class="lab">Where</div><select id="fa-where"><option value="new">A new chat for each run</option><option value="home" ${x && x.where === 'home' ? 'selected' : ''}>The Home Chat, with all that was said there</option></select></div>
+    <div class="two" id="fa-with"></div>
     <details class="more" ${x && (x.precheck || x.grace !== 720) ? 'open' : ''}><summary>More</summary>
       <div class="field"><div class="lab">Check first <span class="opt">optional · a shell command in the bee's folder; the run is skipped unless it succeeds</span></div><input type="text" id="fa-check" class="mono" maxlength="1000" spellcheck="false" value="${esc(x ? x.precheck || '' : '')}" placeholder="git fetch -q && ! git diff --quiet HEAD origin/main"></div>
       <div class="field"><div class="lab">When the Mac was asleep at that time</div><span class="set-unit">run up to <input type="number" id="fa-grace" min="0" max="10080" value="${x ? x.grace : 720}" style="width:90px"> minutes late (0: however late)</span></div></details>
     ${x && x.permission ? `<div class="hint">It was set up in a chat with ${PERM[x.permission][0]} and runs with that. Saving it here gives it what ${esc(byId(bee).name)} may do: ${PERM[byId(bee).permission][0]}.</div>` : ''}
   </div>
   <div class="dlg-foot"><span class="grow"></span><button type="button" class="btn" data-act="hatch-close">Cancel</button><button type="submit" class="btn primary" id="f-submit">${x ? 'Save' : 'Create'}</button></div>`
-  updSched()
+  updSched(); autoWith(x)
+  for (const s of ['#fa-bee', '#fa-where']) if ($(s)) $(s).addEventListener('change', () => autoWith())
   $('#hatch').showModal(); $('#fa-prompt').focus()
 }
+// The model of the runs: a small one does for a daily look at the mail. Only for a chat of their own; the Home Chat stays on its model
+function autoWith(x) {
+  const a = byId($('#fa-bee') ? $('#fa-bee').value : F.id), e = eng(a.engine), rows = modelRows(e), box = $('#fa-with')
+  box.hidden = $('#fa-where').value === 'home' || !rows.length
+  if (box.hidden) return void (box.innerHTML = '')
+  const mine = x && x.engine === a.engine ? x : {}, opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`
+  box.innerHTML = `<div class="field"><div class="lab">Model</div><select id="fa-model">${opt('', `As the bee${a.model ? `: ${modelName(e, a.model)}` : ''}`)}${rows.filter(r => !r.old || r.id === mine.model).map(r => opt(r.id, r.name, r.id === mine.model)).join('')}</select></div><div class="field"><div class="lab">How hard it thinks</div><select id="fa-effort"></select></div>`
+  const levels = () => { const r = rows.find(r => r.id === $('#fa-model').value), l = r ? r.levels : e.efforts || []; $('#fa-effort').innerHTML = opt('', $('#fa-model').value ? 'Its usual level' : 'As the bee') + l.map(k => opt(k, levelName(k), k === mine.effort)).join('') }
+  levels(); $('#fa-model').addEventListener('change', levels)
+}
 async function submitAuto() {
-  const f = F, r = await call('autoSave', { id: f.auto, bee: f.auto ? f.id : $('#fa-bee').value, label: $('#fa-label').value, prompt: $('#fa-prompt').value, schedule: cfgSched(f.sched), where: $('#fa-where').value, precheck: $('#fa-check').value, grace: +$('#fa-grace').value })
+  const f = F, r = await call('autoSave', { id: f.auto, bee: f.auto ? f.id : $('#fa-bee').value, label: $('#fa-label').value, prompt: $('#fa-prompt').value, schedule: cfgSched(f.sched), where: $('#fa-where').value, model: $('#fa-model') ? $('#fa-model').value : '', effort: $('#fa-effort') ? $('#fa-effort').value : '', precheck: $('#fa-check').value, grace: +$('#fa-grace').value })
   if (!r) return
   $('#hatch').close(); toast(f.auto ? 'Saved' : 'Created'); autoOpen = r.id
   if (view === 'autos') renderAutos()

@@ -155,7 +155,7 @@ function make(h) {
     clean(id); h.changed()
   }
   const shown = () => list().map(id => { const x = { ...added().find(y => y.id === id), ...who.get(id) }; return { id, email: x.email || '', org: x.org || '', plan: x.plan || '', key: !!x.key, on: id === on(), out: x.in === false || bad.has(id) } })
-  return { start, list, on, envOf, look, lookAll, use, signIn, code, cancel, drop, shown, signing: () => going && { id: going.id, url: going.url }, note: () => note, turnedAway: id => { bad.add(id); h.changed() }, fine: id => { if (bad.delete(id)) h.changed() } }
+  return { start, list, on, envOf, ready: id => { if (id) prepare(dirOf(id), base) }, look, lookAll, use, signIn, code, cancel, drop, shown, signing: () => going && { id: going.id, url: going.url }, note: () => note, turnedAway: id => { bad.add(id); h.changed() }, fine: id => { if (bad.delete(id)) h.changed() } }
 }
 
 module.exports = { usual, prepare, parseWho, make }

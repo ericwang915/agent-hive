@@ -55,7 +55,7 @@ const ENGINES = {
       // ctx.mcp: the app's own server, with the bee's tools (ctx.tools) and the approval card. The card is used always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
       // waits for an OK. Such a bee cannot skip permissions outright: with full access the app allows everything but the browser itself
       ...(a.permission === 'full' && !card(a, ctx) ? ['--dangerously-skip-permissions']
-        : ['--permission-mode', a.permission === 'plan' ? 'plan' : 'acceptEdits',
+        : ['--permission-mode', { plan: 'plan', auto: 'auto' }[a.permission] || 'acceptEdits',
           ...(card(a, ctx) ? ['--permission-prompt-tool', 'mcp__hive__approve'] : []),
           ...(ctx.mcp && ctx.tools ? ['--allowedTools', [...bt.ALLOWED, ...(ctx.browser ? web.ALLOWED : [])].join(',')] : [])]),
       ...(ctx.mcp && (ctx.tools || card(a, ctx)) ? ['--mcp-config', ctx.mcp] : []),
@@ -622,6 +622,22 @@ function relayPlan(agents, a, reply, ctx = {}) {
   return steps
 }
 
+// What a command wrote for a terminal, as plain text: no colours, and of a line that was written over only the last state
+const bare = s => String(s || '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b[[(][0-9;?]*[ -/]*[@-~]/g, '').replace(/\r+\n/g, '\n').replace(/^.*\r(?=[^\n])/gm, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+// A conversation as Markdown, to keep or to send on: what was said, without the steps in between
+function chatMd(title, name, entries) {
+  const day = t => new Date(t).toLocaleString(), out = [`# ${title}`]
+  let who = ''
+  for (const e of entries) {
+    const text = String(e.text || '').trim(), by = { user: 'You', answer: 'You', shell: 'You', assistant: name, ask: name }[e.role]
+    if (!by || !text || e.sub) continue
+    if (by !== who) { out.push(`## ${by}${e.t ? ` · ${day(e.t)}` : ''}`); who = by }
+    const fence = '`'.repeat(Math.max(3, ...[...String(e.out || '').matchAll(/`{3,}/g)].map(m => m[0].length + 1)))
+    out.push(e.role === 'shell' ? `${fence}\n$ ${text}\n${String(e.out || '').trim()}\n${fence}` : e.role === 'ask' && e.options && e.options.length ? `${text}\n\n${e.options.map(o => `- ${o}`).join('\n')}` : text)
+  }
+  return out.join('\n\n') + '\n'
+}
+
 // ───────── git / worktree ─────────
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const IDENT = { GIT_AUTHOR_NAME: 'Agent Hive', GIT_AUTHOR_EMAIL: 'hive@localhost', GIT_COMMITTER_NAME: 'Agent Hive', GIT_COMMITTER_EMAIL: 'hive@localhost' }
@@ -781,7 +797,7 @@ const repoLabel = url => { const r = parseRemote(url); return r ? r.repo : path.
 module.exports = { BROWSER_SYS, HEADLESS_OFF, BEE_SYS, BEE_TOOLS_SYS, mcpPrefix, parseInit,
   MAX_ROUNDS, TEAM_MAX, clipReply, ENGINES, command, howTo, templateArgs, cmdOf, binOf, validModel, onPath, READS, slotKey, lastDue, usageOf, brokenSession, authFailed, passing, repeats, signInWhy, SIGN_IN, runCost, contextOf, compactWhy, tight, kTok, snippet, BIG, makeParser, descOf,
   PRESETS, relayPrompt, verdictOf, feedbackPrompt, relayPlan, cleanWhen, gatePrompt, parseGate, gateLine,
-  EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, gitAsync, changedSince, turnChanges, restoreTo, syncWorktree, worktreeDiff, wtPath,
+  bare, chatMd, EMPTY_TREE, git, tryGit, repoInfo, headOf, snapshot, snapshotAsync, gitAsync, changedSince, turnChanges, restoreTo, syncWorktree, worktreeDiff, wtPath,
   validGitUrl, validBranch, gitSteps, sameUrl, parseRemote, prUrl, repoLabel,
   slug, folderFor, ymd, hm, pad,
 }

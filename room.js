@@ -150,7 +150,7 @@ function buildRoom() {
       if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); return pickAt(atSel) }
       if (e.key === 'Escape') { e.stopPropagation(); return void ($('#room-at').hidden = true) }
     }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendRoom() }
+    if (e.key === 'Enter' && onEnter(e, S.settings.enterLine)) sendRoom()
   })
   $('#room-send').addEventListener('click', e => (e.currentTarget.classList.contains('stop') ? ACT['room-stop']() : sendRoom()))
   $('.room-compose').addEventListener('mousedown', e => { if (!e.target.closest('button, textarea, #room-at, #room-stickers')) { e.preventDefault(); input.focus() } })
@@ -159,6 +159,7 @@ function buildRoom() {
 }
 function growRoom() {
   const input = $('#room-input')
+  if (R.cur) input.value.trim() ? keep('text:room:' + R.cur, input.value) : dropText('room:' + R.cur)          // each group keeps what was being written to it
   input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden'
   roomSendBtn()
 }
@@ -170,9 +171,10 @@ function roomSendBtn() {
   setHtml(b, stop ? ICON.stop : ICON.send)
 }
 async function sendRoom() {
-  const input = $('#room-input'), text = input.value.trim()
-  if (!text || !R.cur) return
-  if (await call('roomSend', R.cur, text)) { input.value = ''; $('#room-at').hidden = true; growRoom() }
+  const input = $('#room-input'), text = input.value.trim(), id = R.cur
+  if (!text || !id || !await call('roomSend', id, text)) return
+  dropText('room:' + id)
+  if (R.cur === id) { input.value = ''; $('#room-at').hidden = true; growRoom() }
 }
 // Words put where the cursor is, as if they were typed
 function typeRoom(text) {

@@ -12,18 +12,19 @@ const TEMPLATES = [
 const baseName = p => String(p || '').replace(/\/+$/, '').split('/').pop()
 const freeName = n => { const used = new Set(S.agents.map(a => a.name.toLowerCase())); let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} ${i++}`; return x }
 
-// How a bee looks: every character of every skin, a tab for each skin. A picked one brings its colour along. → {face, color} or null
+// How a bee looks: every character of every skin, the skins down the side. A picked one brings its colour along. → {face, color} or null
 async function pickLook(who) {
   let tab = faceAt(who)[0]
   const own = i => (tab !== SKIN ? `${tab}/${i}` : FACES[tab] ? String(i) : /^\d+$/.test(who.face || '') ? who.face : freeFace(S.agents, S.colors[i]))
   const draw = d => {
     const now = faceAt(who), set = FACES[tab] || S.colors.map((c, i) => ['', i])
-    d.querySelector('.seg').innerHTML = Object.entries(SKINS).map(([id, k]) => `<button type="button" class="${id === tab ? 'on' : ''}" data-tab="${id}">${esc(k.name)}</button>`).join('')
-    d.querySelector('.looks').innerHTML = set.map(([name, c], i) => `<button type="button" class="${now[0] === tab && now[1] === i ? 'on' : ''}" data-v="${own(i)} ${S.colors[c]}" style="--bee:${S.colors[c]}">${beeSvg({ face: `${tab}/${i}`, color: S.colors[c] }, 'happy', 58)}<span>${esc(name)}</span></button>`).join('')
+    d.querySelector('.look-sets').innerHTML = Object.entries(SKINS).map(([id, k]) => `<button type="button" class="${id === tab ? 'on' : ''}" data-tab="${id}">${beeSvg({ face: `${id}/0`, color: S.colors[FACES[id] ? FACES[id][0][1] : 5] }, 'happy', 24)}<span class="ell">${esc(k.name)}</span></button>`).join('')
+    d.querySelector('.looks').innerHTML = set.map(([name, c], i) => `<button type="button" class="${now[0] === tab && now[1] === i ? 'on' : ''}" data-v="${own(i)} ${S.colors[c]}" style="--bee:${S.colors[c]}">${beeSvg({ face: `${tab}/${i}`, color: S.colors[c] }, 'happy', 58)}<span>${esc(name)}</span>${now[0] === tab && now[1] === i ? tick() : ''}</button>`).join('')
   }
-  const r = await popup('<h3 class="round">Choose a look</h3><div class="seg sm"></div><div class="looks"></div>', d => {
+  const r = await popup('<h3 class="round">Choose a look</h3><div class="look-two"><div class="look-sets"></div><div class="looks"></div></div>', d => {
     d.classList.add('wide'); draw(d)
-    d.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(d) } })
+    d.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(d); d.querySelector('.looks').scrollTop = 0 } })
+    const on = d.querySelector('.looks .on'); if (on) on.scrollIntoView({ block: 'nearest' })
   })
   if (!r) return null
   const [face, color] = r.v.split(' ')
