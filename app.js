@@ -7,7 +7,7 @@ let F = null                      // the form in the #hatch dialog: a new bee, t
 let G = null, skillOpen = new Set(), skillEdit = null, memOpen = new Set(), memEdit = null, memEv = '', memQ = ''   // Skills / Memory
 let dashDate = dayKey(), dashData = null
 
-const byId = id => S.agents.find(a => a.id === id) || (S.keeper && S.keeper.id === id ? S.keeper : undefined)
+const byId = id => S.agents.find(a => a.id === id) || S.court.find(a => a.id === id) || S.hosts.find(a => a.id === id)
 const eng = id => S.engines.find(e => e.id === id) || { id, label: id, models: [] }
 const upNames = a => Team.upIds(a).map(byId).filter(Boolean).map(x => x.name)
 // Skip the repaint when nothing changed (keeps hover / clicks intact); on repaint, update --t so animations stay in phase
@@ -16,6 +16,30 @@ function setHtml(el, html) {
   el._h = html
   el.style.setProperty('--t', Math.round(performance.now()))
   el.innerHTML = html
+}
+// The same for a part that changes while it is in use (a bee at work): what stays the same stays the same element, so that a click that has begun still lands, and a list keeps its place
+function morph(el, html) {
+  if (el._h === html) return
+  if (!el.firstChild) return setHtml(el, html)
+  el._h = html
+  const t = document.createElement('template')
+  t.innerHTML = html
+  const same = (a, b) => {
+    const was = [...a.childNodes], now = [...b.childNodes]
+    now.forEach((n, i) => {
+      const o = was[i]
+      if (!o) a.appendChild(n)
+      else if (o.isEqualNode(n)) {}
+      else if (o.nodeName !== n.nodeName || n.nodeType !== 1 || n.nodeName === 'svg') o.replaceWith(n)
+      else {
+        for (const x of [...o.attributes]) if (!n.hasAttribute(x.name)) o.removeAttribute(x.name)
+        for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value)
+        if (!n.dataset.since) same(o, n)                 // a clock is filled in by tickRoom
+      }
+    })
+    was.slice(now.length).forEach(n => n.remove())
+  }
+  same(el, t.content)
 }
 
 // The sidebar is in sidebar.js
@@ -241,7 +265,7 @@ function mainBtn(a, mini) {
   return out
 }
 // Settings has its own button; delete and the rest live in the "more" menu (same as right-click)
-const iconBtns = a => `${a.keeper ? '' : `<button class="btn sm icon ghost" data-act="edit" data-id="${a.id}" title="Settings">${ICON.gear}</button>`}<button class="btn sm icon ghost" data-act="more" data-id="${a.id}" title="More">${ICON.more}</button>`
+const iconBtns = a => `${a.staff ? '' : `<button class="btn sm icon ghost" data-act="edit" data-id="${a.id}" title="Settings">${ICON.gear}</button>`}<button class="btn sm icon ghost" data-act="more" data-id="${a.id}" title="More">${ICON.more}</button>`
 
 function cardHtml(a) {
   const g = a.git ? `<div class="gitline">${ICON.branch}<span class="ell">${esc(a.git.url.replace(/^.*[:/]([^/:]+\/[^/]+?)(\.git)?$/, '$1'))}${a.git.branch ? '@' + esc(a.git.branch) : ''}</span></div>` : ''
@@ -573,8 +597,9 @@ function nightHtml(k) {
   const what = !l ? '' : k === 'gardener' ? (l.changed.length ? `skills: ${l.changed.join(', ')}` : 'no new skills') : (l.changed.length ? `updated ${l.changed.length} memor${l.changed.length === 1 ? 'y' : 'ies'}` : 'no memory changes')
   const duty = k === 'gardener' ? 'Distills reusable skills from new conversations' : 'Tidies shared memory and each bee\'s memory'
   const line = l ? `Last ${whenText(new Date(l.t)) || ''} · ${l.review ? 'reviewed the memories' : plural(l.agents, 'bee')} · ${what}${l.summary ? ` · ${l.summary}` : ''}` : duty
-  return strip(beeSvg({ color: m.color, staff: k }, k === 'dreamer' ? 'sleep' : 'happy', 42, false, busy ? 'running' : k === 'dreamer' ? 'sleeping' : 'idle'), m.name, esc(line),
-    `<label class="when">Daily at <input type="time" data-night="${k}" value="${esc(n.time)}"></label><button class="btn" data-act="night-now" data-k="${k}" ${busy ? 'disabled' : ''}>${busy ? `${m.verb[0].toUpperCase()}${m.verb.slice(1)}…` : 'Run now'}</button>`)
+  const who = courtBee(k) || { color: m.color, staff: k, name: m.name }
+  return strip(beeSvg(who, k === 'dreamer' ? 'sleep' : 'happy', 42, false, busy ? 'running' : k === 'dreamer' ? 'sleeping' : 'idle', '', 0), who.name, esc(line),
+    `${who.id ? `<button class="btn" data-act="court-chat" data-k="${k}">${ICON.chat}Chat</button>` : ''}<label class="when">Daily at <input type="time" data-night="${k}" value="${esc(n.time)}"></label><button class="btn" data-act="night-now" data-k="${k}" ${busy ? 'disabled' : ''}>${busy ? `${m.verb[0].toUpperCase()}${m.verb.slice(1)}…` : 'Run now'}</button>`)
 }
 // Skills page: what Claude Code itself brings to every Claude bee, apart from the hive's own skills
 function setupHtml() {
@@ -629,19 +654,20 @@ let memAt = 'hive'
 function renderMemory() {
   if (memEdit && (memEdit === 'hive' || byId(memEdit))) memAt = memEdit
   if (memAt !== 'hive' && !byId(memAt)) memAt = 'hive'
-  const q = memQ.trim(), size = k => ((G.layers || {})[k] ? G.layers[k].on.length : 0)
+  const q = memQ.trim(), size = k => ((G.layers || {})[k] ? G.layers[k].on.length : 0), told = S.court.filter(a => size(a.id) || a.id === memAt)
   if (!$('#mem-main')) $('#v-memory').innerHTML = `<div class="page-head"><div class="grow"><h1 class="round">Memory</h1></div><div class="search">${ICON.search}<input type="search" id="mem-q" value="${esc(memQ)}" placeholder="Search what was learned" spellcheck="false"></div>
     <button class="btn" data-act="open-garden" data-k="memory">${ICON.folder}Folder</button></div><div id="mem-night"></div><div class="wk"><div id="mem-side"></div><div id="mem-main"></div></div>`
   const row = (k, icon, name) => `<button class="wk-w${k === memAt && !q ? ' on' : ''}" data-act="mem-at" data-k="${esc(k)}">${icon}<span class="grow ell">${esc(name)}</span><span class="cnt">${size(k) || ''}</span></button>`
   setHtml($('#mem-night'), nightHtml('dreamer'))
   setHtml($('#mem-side'), row('hive', ICON.hive, 'Shared memory') + (S.agents.length ? `<div class="mem-lab">Bees</div>${S.agents.map(a => row(a.id, beeFace(a, 22), a.name)).join('')}` : '')
+    + (told.length ? `<div class="mem-lab">Court</div>${told.map(a => row(a.id, beeFace(a, 22), a.name)).join('')}` : '')
     + `<div class="mem-sw"><span class="grow">Give new sessions memory and skills</span><label class="sw"><input type="checkbox" id="mem-inject" aria-label="Give new sessions memory and skills" ${G.memoryInject ? 'checked' : ''}><i></i></label></div>`)
   $('#mem-q').disabled = !!memEdit
   setHtml($('#mem-main'), q ? memFoundHtml() : memPage(memAt))
 }
 function memPage(key) {
   const a = byId(key), md = (key === 'hive' ? G.hive : G.agents[key]) || '', lay = (G.layers || {})[key], n = (G.versions || {})[key], name = a ? a.name : 'Shared memory'
-  const head = more => `<div class="wk-h">${a ? beeFace(a, 38) : ''}<div class="grow"><h2 class="round">${esc(name)}</h2><p>${a ? `What it has learned in its chats. Only ${esc(name)} gets this` : 'Drawn from every bee, and given to every bee'}</p></div>${more}</div>`
+  const head = more => `<div class="wk-h">${a ? beeFace(a, 38) : ''}<div class="grow"><h2 class="round">${esc(name)}</h2><p>${a && a.staff ? `What you told ${esc(name)} about its work` : a ? `What it has learned in its chats. Only ${esc(name)} gets this` : 'Drawn from every bee, and given to every bee'}</p></div>${more}</div>`
   if (memEdit === key) return `${head('')}<div class="wk-e mem-e"><textarea id="mem-text" data-text="mem:${key}" spellcheck="false" placeholder="- One line for each thing worth remembering">${esc(unsaved('mem:' + key, memText(key, md)))}</textarea><div class="row"><span class="faint grow">What you write is marked as yours, and Dreamer leaves it alone</span><button class="btn" data-act="mem-cancel">Cancel</button><button class="btn primary" data-act="mem-save" data-k="${key}">Save</button></div></div>`
   const btns = `${n ? `<button class="btn sm ghost" data-act="mem-history" data-k="${key}" title="Earlier versions of this memory">${ICON.clock}History</button>` : ''}<button class="btn sm ghost" data-act="mem-edit" data-k="${key}">${ICON.edit}${md ? 'Edit' : 'Write'}</button>`
   if (!lay || !(lay.on.length || lay.kept.length || lay.replaced.length)) return head(btns) + (md ? `<div class="md">${renderMd(md)}</div>` : `<div class="wk-none">Nothing yet. Dreamer reads ${a ? 'its' : 'the bees\''} chats overnight and writes down here what is worth keeping.</div>`)
@@ -825,11 +851,12 @@ let palItems = [], palSel = 0
 function palAll() {
   return [
     { label: 'New bee', icon: ICON.plus, kbd: '⌘N', run: () => openNew() }, { label: 'Bee templates', icon: ICON.layers, run: () => openNew({ templates: true }) },
-    ...(byId(beeId) ? [{ label: `New chat with ${byId(beeId).name}`, icon: ICON.chat, kbd: '⌘T', run: () => newChat(beeId) }] : []),
+    ...(byId(beeId) ? [{ label: newChatOf(byId(beeId)), icon: ICON.chat, kbd: '⌘T', run: () => newChat(beeId) }] : []),
+    ...S.projects.filter(p => p.id !== (byId(beeId) || {}).plain).map(p => ({ label: `New chat in ${p.name}`, icon: projTile(p, 16), st: 'Project', run: () => newTalk(p.id) })),
     ...(waitingNow().length ? [{ label: 'Next chat that waits for you', icon: ICON.bell, st: plural(waitingNow().length, 'chat'), kbd: '⇧⌘A', run: nextWaiting }] : []), ...(shutTabs.length ? [{ label: 'Open the closed chat again', icon: ICON.undo, kbd: '⇧⌘T', run: reopenTab }] : []),
     ...VIEWS.map(([id, label, icon]) => ({ label, icon: ICON[icon], run: () => show(id) })),
     { label: 'New automation', icon: ICON.calendar, run: () => openAuto() },
-    { label: 'Queen', icon: ICON.crown, st: 'Leads every bee', run: () => openQueenRoom() }, ...(S.keeper ? [{ label: S.keeper.name, icon: ICON.book, st: 'Looks after the wikis', run: () => openLast(S.keeper.id) }] : []), ...WK.wikis.map(w => ({ label: `Wiki: ${w.name}`, icon: ICON.book, st: plural(w.pages.length, 'page'), run: () => openWiki(w.id) })), ...WK.wikis.flatMap(w => w.pages.map(p => ({ label: p.title, icon: ICON.doc, st: `Wiki: ${w.name}`, run: () => openWiki(w.id, p.id) }))),
+    { label: 'Queen', icon: ICON.crown, st: 'Leads every bee', run: () => openQueenRoom() }, ...S.court.map(a => ({ label: a.name, icon: ICON[COURT_IC[a.staff]], st: COURT[a.staff].job, run: () => openLast(a.id) })), ...WK.wikis.map(w => ({ label: `Wiki: ${w.name}`, icon: ICON.book, st: plural(w.pages.length, 'page'), run: () => openWiki(w.id) })), ...WK.wikis.flatMap(w => w.pages.map(p => ({ label: p.title, icon: ICON.doc, st: `Wiki: ${w.name}`, run: () => openWiki(w.id, p.id) }))),
     { label: 'New group', icon: ICON.plus, run: () => openGroup() }, { label: 'Open a folder as a project', icon: ICON.folder, run: () => ACT['project-folder']() }, { label: 'Clone a project from Git', icon: ICON.cloudDown, run: () => askClone() },
     ...(S.projects || []).map(p => ({ label: `Project: ${p.name}`, icon: ICON.folder, st: tilde(p.path, S.home), run: () => openProject(p.id) })),
     ...R.rooms.filter(r => !queens(r)).map(r => ({ label: `Group: ${r.name}`, icon: ICON.chat, st: r.queen ? 'Queen leads' : 'No Queen', run: () => openRoom(r.id, true) })),
@@ -884,7 +911,7 @@ const foundRun = i => { const x = FOUND.items[i]; if (x) x.run() }
 // ───────── Click actions ─────────
 const act = (id, name, text, opts) => call('action', id, name, text, opts)
 const ACT = {
-  ...BEE_ACT, ...PAGE_ACT, ...NEW_ACT, ...SIDE_ACT, ...WIKI_ACT,
+  ...BEE_ACT, ...PAGE_ACT, ...NEW_ACT, ...SIDE_ACT, ...WIKI_ACT, ...COURT_ACT,
   'ui-scale': el => call('uiScale', +el.dataset.d),
   palette: () => togglePal(true),
   'room-main': el => openRoom(el.dataset.id, true),
@@ -977,7 +1004,19 @@ const ACT = {
   upgrade: () => doUpgrade(),
   'room-task': el => taskToggle(el.dataset.key),
   'room-mention': () => typeRoom('@'),
-  'room-starter': el => { $('#room-input').value = ''; typeRoom(el.textContent) },
+  'room-name': el => typeRoom(`@${el.dataset.n} `),
+  'room-steps': el => foldSteps(el.dataset.key, el.dataset.chat, +el.dataset.from, +el.dataset.to),
+  'room-jump': el => jumpTo(el.dataset.t),
+  'room-re': el => { const e = saidAt(el.dataset.t, el.dataset.who); if (e) replyTo(e) },
+  'room-re-off': () => replyTo(null),
+  'room-copy': async el => { const e = saidAt(el.dataset.t, el.dataset.who); if (!e) return; try { await navigator.clipboard.writeText(e.text || ''); toast('Copied') } catch { toast('Could not copy', 'err') } },
+  'room-stop1': el => call('roomStop', R.cur, el.dataset.id),
+  'room-attach': () => pickRoomFiles(),
+  'room-unattach': el => { R.att.splice(+el.dataset.i, 1); paintAtts() },
+  'room-file': el => call('roomOpenFile', R.cur, el.dataset.p),
+  'room-replies': (el, e) => whoMenu(e),
+  'room-side': () => { R.side = !R.side; keep('room-no-side', !R.side); renderRoomMeta() },
+  'room-starter': el => { const i = $('#room-input'), v = withHint(i.value, el.textContent); i.value = ''; typeRoom(v) },
   'room-who': (el, e) => showCtx(e, roomBees(curRoom()).map(a => ({ label: a.name, icon: beeFace(a, 18), run: () => openBee(a.id) }))),
   'room-more': (el, e) => roomMenu(e, R.cur, true),
   'queen-more': (el, e) => roomMenu(e, queenRoom().id),
@@ -1022,7 +1061,7 @@ const ACT = {
   'group-edit': () => openGroup(R.cur),
   'group-close': () => { $('#group').close(); GF = null },
   'group-delete': async () => { const id = GF.id; $('#group').close(); GF = null; deleteRoom(id) },
-  'room-stop': () => { if (confirm('Stop what this group is working on?')) call('roomStop', R.cur) },
+  'room-stop': () => { const r = curRoom(); if (r && ((r.status !== 'running' && !r.pending.length && roomBusy(r).length < 2) || confirm('Stop everyone in this group?'))) call('roomStop', R.cur) },
   'room-ask': el => call('roomDecide', el.dataset.id, !!el.dataset.ok),
   'room-approve': el => call('decide', el.dataset.bee, el.dataset.id, !!el.dataset.ok, !!el.dataset.always),
   'room-at': el => pickAt(+el.dataset.i),
@@ -1227,13 +1266,14 @@ $('#v-settings').addEventListener('change', async e => {
   if (k === 'reportTime') renderHive()
   renderSettings()
 })
-let R = { rooms: [], cur: null, open: false, wide: false, entries: {}, unread: {}, openTasks: new Set() }          // openTasks: tasks and long messages shown in full; the chat itself is drawn in room.js
+// openTasks: tasks, long messages and steps shown in full; live: what the bees at work did so far, whole: whose steps are known from the start of the round on, steps: what they did for an answer; re, att: what goes with the next message, kept: the same for the other groups. The chat itself is drawn in room.js
+let R = { rooms: [], cur: null, open: false, wide: false, side: !saved('room-no-side', false), entries: {}, unread: {}, openTasks: new Set(), live: {}, whole: new Set(), writing: {}, steps: {}, re: null, att: [], kept: {} }
 let GF = null                                             // new / edit group form
 const hm = t => hmOf(new Date(t))
 const curRoom = () => R.rooms.find(r => r.id === R.cur)
 const roomBees = r => (queens(r) ? S.agents : r.members.map(byId).filter(Boolean))
 // Bees currently working on this group's tasks
-const roomBusy = r => roomBees(r).filter(a => a.status === 'running' && a.ctx && a.ctx.room === r.id)
+const roomBusy = r => [...seatsHere(r), ...roomBees(r).filter(a => a.ctx && a.ctx.room === r.id)].filter(a => a.status === 'running')
 // @ mention completion (only bees in the group)
 let atList = [], atSel = 0
 function updAt() {
@@ -1266,13 +1306,17 @@ function layRoom(moving) {
   if (!moving) { tellView(); renderBee() }                // the page behind is what the user looks at again, or no longer
   if (b) { b.innerHTML = ICON.dock; b.title = R.wide ? 'Dock beside the page' : 'Fill the window'; b.classList.toggle('on', !R.wide) }
   if (!moving) markPlace()
+  if (b && curRoom()) paintSide(curRoom())
   renderSide(); renderHive(); renderProject()
 }
 async function openRoom(id, wide) {
   if (!R.rooms.some(r => r.id === id)) return
   if (wide !== undefined) R.wide = wide
+  const other = R.cur !== id
+  if (other && R.cur) R.kept[R.cur] = { re: R.re, att: R.att }
   R.cur = id; R.open = true; R.unread[id] = 0
   $('#room').hidden = false
+  if (other) { const k = R.kept[id] || { re: null, att: [] }; delete R.kept[id]; $('#room-at').hidden = $('#room-stickers').hidden = true; $('#room-input').value = saved('text:room:' + id, ''); R.att = k.att; replyTo(k.re); paintAtts() }
   layRoom()
   try { localStorage.setItem('room-open', R.wide ? '' : id) } catch {}
   if (!R.entries[id]) { const got = await hive.call('room', id); R.entries[id] = got && !got.error ? got.entries || [] : [] }
@@ -1403,7 +1447,7 @@ function roomMenu(e, id, here) {          // here: from its own head, where it i
   const busy = r.status === 'running' || r.pending.length || roomBusy(r).length
   showCtx(e, [
     ...(here ? [] : [{ label: 'Open', icon: ICON.chat, run: () => openRoom(id, true) }, { label: 'Open beside the page', icon: ICON.dock, run: () => openRoom(id, false) }, '-']),
-    r.queen && { label: 'New conversation', icon: ICON.refresh, run: () => { if (confirm('Make Queen forget this conversation and start over?')) call('roomNew', id) } },
+    { label: 'New conversation', icon: ICON.refresh, run: () => { if (confirm(r.queen ? 'Start over? Queen and the bees forget what was said here; it stays to be read.' : 'Start over? The bees forget what was said here; it stays to be read.')) call('roomNew', id) } },
     ...(queens(r) ? [] : [{ label: 'Rename', icon: ICON.edit, run: () => renameRoom(id) }, pinItem('r:' + id)]),
     { label: queens(r) ? 'Settings…' : 'Members and settings…', icon: ICON.gear, run: () => openGroup(id) },
     busy && { label: 'Stop', icon: ICON.stop, run: () => call('roomStop', id) },
@@ -1427,7 +1471,7 @@ function chatMenu(e, id) {
 function beeMenu(e, id) {
   const a = byId(id)
   if (!a) return
-  if (a.keeper) return keeperMenu(e, a)
+  if (a.staff) return courtMenu(e, a)
   const el = { dataset: { id } }, setup = a.status === 'setup', key = keyOf(id), squad = Team.inTeam(S.agents, id), work = allOf(a).filter(c => c.lastEndAt)
   showCtx(e, [
     { label: 'New chat', icon: ICON.plus, run: () => newChat(id) },
@@ -1537,6 +1581,9 @@ async function bootRoom() {
   hive.on('engines', list => { S.engines = list })
   renderUpdate()
   hive.on('room-entry', addRoomEntry)
+  hive.on('entry', ({ id, entry }) => addStep(id, entry))
+  hive.on('partial', addWriting)
+  setInterval(() => { if (R.open) tickRoom() }, 1000)
   hive.on('rooms', list => {
     R.rooms = list
     if (R.cur && !curRoom()) { R.cur = null; if (R.open) closeRoom() }
@@ -1593,7 +1640,7 @@ async function boot() {
   hive.on('report', r => { if (r.date === dayKey()) loadQueenLine(); if (r.date === dashDate) loadDash(); toast('Report ready') })
   hive.on('queen-busy', b => { queenBusy = b; renderHive(); renderDash() })
   hive.on('queen-error', m => toast('Queen: ' + m, 'err'))
-  hive.on('night-busy', b => { if (G) { G.busy = b; if (!skillEdit && !memEdit) renderGarden() } })
+  hive.on('night-busy', b => { S.nightBusy = b; renderChats(); if (view === 'bee') renderBee(); if (G) { G.busy = b; if (!skillEdit && !memEdit) renderGarden() } })
   hive.on('wiki-changed', debounce(loadWikis, 60)); loadWikis()
   hive.on('wiki-sense', s => { const was = WK.sense; WK.sense = { ...was, ...s }; if (view === 'wiki' && $('#wk-sense')) setHtml($('#wk-sense'), senseHtml()); else if (view === 'settings' && (was.on !== s.on || was.getting !== s.getting)) renderSettings() })
   hive.on('wiki-go', x => openWiki(x.id, x.page))

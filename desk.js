@@ -14,7 +14,7 @@ module.exports = h => {
 
   // ───────── Memory, written while the bee works ─────────
   function remember(a, args) {
-    const text = cut(args.text, 400), about = args.about === 'user' ? 'hive' : 'me', bee = h.beeFor(a), key = about === 'hive' ? 'hive' : bee.id
+    const text = cut(args.text, 400), bee = h.beeFor(a), about = args.about === 'user' || bee.plain ? 'hive' : 'me', key = about === 'hive' ? 'hive' : bee.id
     if (text.length < 4) throw new Error('Give the fact as one sentence')
     if (bt.secretish(text)) throw new Error('That looks like a key or a password. Memory is plain text that every session reads, so it is not stored there')
     const root = h.wsRoot(), l = h.layerOf(root, key), got = layers.note(l, { text, bee: bee.id, name: bee.name, sec: key === 'hive' ? layers.SECS[0] : '' }, h.today())
@@ -40,7 +40,7 @@ module.exports = h => {
   function memUndo(a, key, oid, op) {
     if (key !== 'hive' && !h.byId(key)) throw new Error('This bee no longer exists')
     const root = h.wsRoot(), l = layers.load(root, key)
-    if (!l || !(op === 'drop' ? layers.restore(l, oid) : layers.erase(l, oid))) throw new Error('That line is no longer there')
+    if (!l || !(op === 'drop' ? layers.restore(l, oid) : op === 'again' ? layers.drop(l, oid, h.today(), 'Taken back by you') : op === 'wrong' ? layers.reject(l, oid, h.today()) : layers.erase(l, oid))) throw new Error('That line is no longer there')
     h.layerWrite(root, key, l, 'user'); h.send('garden-changed')
     h.log(a, { role: 'memory', op: 'undo', key, oid })
   }
@@ -212,7 +212,7 @@ module.exports = h => {
     if (!text) throw new Error('The answer is empty')
     dropAsk(a, id); waiting.delete(id)
     if (f) { h.log(a, { role: 'answer', id, text }); f(text) }
-    else h.actions.run(a, q.question.length < 200 ? `About "${q.question}": ${text}` : text)
+    else if (!h.roomAnswer || !h.roomAnswer(a, q, text)) h.actions.run(a, q.question.length < 200 ? `About "${q.question}": ${text}` : text)
     h.push()
   }
   // a round is over: whoever still waited is told so. A question that is answered with the next message stays
@@ -241,7 +241,7 @@ module.exports = h => {
     h.log(a, { role: 'system', text: `Asked ${c.name}: ${cut(q, 160)}`, to: c.id })
     const got = new Promise(resolve => answers.set(c.id, resolve))
     onClose(() => { if (answers.delete(c.id)) h.actions.stop(c) })
-    h.run(c, `${q}\n\n<hive-context>${h.beeFor(a).name}, another bee, asks you this and waits for the answer. Answer it from what you know and can look up in your project. Do not change anything, and do not start other work.</hive-context>`, 'bee', { from: h.beeFor(a).name, show: q, evDepth: (a.ctx || {}).evDepth })
+    h.run(c, `${q}\n\n<hive-context>${h.beeFor(a).plain ? `A chat in the project ${h.beeFor(a).name}` : `${h.beeFor(a).name}, another bee,`} asks you this and waits for the answer. Answer it from what you know and can look up in your project. Do not change anything, and do not start other work.</hive-context>`, 'bee', { from: h.beeFor(a).name, show: q, evDepth: (a.ctx || {}).evDepth })
     if (!h.busy(c.id) && !(c.queue || []).length && answers.delete(c.id)) throw new Error(`${c.name} could not start`)
     const r = await got
     if (!r.ok) throw new Error(`${c.name} gave no answer: ${r.text || 'it was stopped'}`)
@@ -261,7 +261,7 @@ module.exports = h => {
   }
   function chatsTool(a, args) {
     if (a.from && h.beeFor(a).keeper) throw new Error('Another bee asked you this, so what the user said in your other chats is not looked up')
-    const b = h.beeFor(a), list = [b, ...h.chatsOf(b)].filter(c => c !== a && c.kind !== 'look')
+    const b = h.beeFor(a), list = [...(b.plain ? [] : [b]), ...h.chatsOf(b)].filter(c => c !== a && c.kind !== 'look')
     if (!args.id) return { text: list.sort((x, y) => chatAt(y) - chatAt(x)).slice(0, 30).map(c => `${c.id} "${c.bee ? c.title || 'Chat' : 'Home Chat'}"${chatAt(c) ? ', last active ' + new Date(chatAt(c)).toISOString().slice(0, 16).replace('T', ' ') : ''}`).join('\n') || 'No other chats.' }
     const c = list.find(x => x.id === String(args.id))
     if (!c) throw new Error('No chat of yours has that id. Call this without an id for the list')
@@ -270,6 +270,7 @@ module.exports = h => {
 
   // What a bee calls through its tools. onClose: runs when the bee's round ends first
   async function tool(a, name, args, onClose) {
+    if (h.beeFor(a).plain && bt.BEE_ONLY.includes(name)) throw new Error('No such tool: ' + name)
     const plan = a.permission === 'plan', no = what => { throw new Error(`Not while planning: ${what}`) }
     switch (name) {
       case 'remember': return remember(a, args)
@@ -279,6 +280,7 @@ module.exports = h => {
       case 'chats': return chatsTool(a, args)
       case 'ask_bee': return askBee(a, args, onClose)
       case 'wiki': return h.wikiTool(a, args, onClose)
+      case 'memory': case 'skills': return h.courtTool(a, name, args, onClose)
       case 'hand_off': return plan ? no('the user has to allow changes first') : handOff(a, args)
       case 'ask_user': {
         const got = ask(a, args, true), id = a.asks[a.asks.length - 1].id
@@ -291,10 +293,11 @@ module.exports = h => {
   }
   // The same from a CLI that writes them at the end of its reply
   function acts(a, list) {
-    for (const x of list) try {
+    for (const x of list) if (!h.beeFor(a).plain || !bt.BEE_ONLY.includes(x.tool)) try {
       if (x.tool === 'ask_user') ask(a, x.args, false)
       else if (x.tool === 'task') taskTool(a, x.args)
       else if (x.tool === 'wiki') h.wikiAct(a, x.args)
+      else if (['memory', 'skills'].includes(x.tool)) h.courtAct(a, x.tool, x.args)
       else if (['remember', 'forget', 'automation', 'hand_off'].includes(x.tool) && !(a.permission === 'plan' && x.tool !== 'remember' && x.tool !== 'forget')) ({ remember, forget, automation: autoTool, hand_off: handOff })[x.tool](a, x.args)
     } catch (e) { h.log(a, { role: 'system', text: `Agent Hive: ${e.message}` }) }
   }
@@ -476,10 +479,10 @@ module.exports = h => {
     return { id: s.id, chat: c.id }
   }
   async function spaceNew(o) {
-    const p = h.needProject(o.project), info = repoInfo(p.path), bee = o.bee ? h.byId(o.bee) : null, name = cut(o.name, 60), ok = (b, known) => core.validBranch(b) || (known ? has(b) || !!tryGit(info.top, ['rev-parse', '--verify', '-q', 'refs/remotes/' + b]) : tryGit(info.top, ['check-ref-format', '--branch', b]) === b)
+    const p = h.needProject(o.project), info = repoInfo(p.path), bee = o.bee ? h.byId(o.bee) : h.hostFor(p), name = cut(o.name, 60), ok = (b, known) => core.validBranch(b) || (known ? has(b) || !!tryGit(info.top, ['rev-parse', '--verify', '-q', 'refs/remotes/' + b]) : tryGit(info.top, ['check-ref-format', '--branch', b]) === b)
     if (!info) throw new Error('This project is not a git repo, so it has only its one folder')
     if (!headOf(info.top)) throw new Error('The repo has no commits yet. Commit once first')
-    if (!bee) throw new Error('Pick the bee that works in it')
+    if (!bee) throw new Error('This bee no longer exists')
     if (o.have) return spaceHave(p, info, bee, o)
     if (!name) throw new Error('Give the workspace a name')
     const slug = slugOf(name)
@@ -527,7 +530,7 @@ module.exports = h => {
   function spaceInfo(id) { const s = spaceById(id); return { dirty: !s.kept && spaceDirty(s), ahead: spaceAhead(s), kept: !!s.kept } }
   function spaceRemove(id) {
     const s = spaceById(id), p = S().projects.find(x => x.id === s.project), mine = S().chats.filter(c => c.space === s.id)
-    if (mine.some(c => h.busy(c.id))) throw new Error('A bee is working in it. Stop it first')
+    if (mine.some(c => h.busy(c.id))) throw new Error('A chat in it is still at work. Stop it first')
     if (upping.has(s.id)) throw new Error('Its setup command is still running. Wait until it is done')
     for (const c of mine) if (c.status === 'sleeping' || (c.queue || []).length || (c.limit && c.limit.until)) h.actions.stop(c)      // what was to go on in this folder does not go on in another
     const top = p && (repoInfo(p.path) || {}).top
@@ -607,6 +610,12 @@ module.exports = h => {
   // ───────── Hooks for main.js ─────────
   // A round ended. r: {clean, reply (all it said), last (its final message), err, ms, interrupted}. → true when nothing should be reported about it
   function after(a, r) {
+    // a message the limit turned away is still to be done, also when another one went well since: it goes out now
+    const l = r.clean && a.limit && a.limit.until && a.limit.again ? a.limit : null, done = after1(a, r)
+    if (l && !a.limit) a.limit = { ...l, until: Math.min(l.until, Date.now() - LATER) }
+    return done
+  }
+  function after1(a, r) {
     const ctx = a.ctx || {}, hush = r.clean && !!ctx.auto && bt.quiet(r.last)
     if (r.clean && a.limit) delete a.limit
     if (hush) a.quiet = true; else delete a.quiet         // not shown as unread
@@ -629,7 +638,7 @@ module.exports = h => {
     a.told = true
     const c = h.anyId(a.from), name = h.beeFor(a).name
     if (!c) return
-    if (a.back) h.run(c, `${name} ${how} what you handed over ("${cut(a.title, 100)}"). Its result:\n\n${(text || '(nothing)').slice(-12000)}`, 'bee', { from: name, show: `${name} ${how}: ${lastLine(text)}`, evDepth: (a.ctx || {}).evDepth })
+    if (a.back) h.run(c, `${name} ${how} what you handed over ("${cut(a.title, 100)}"). Its result:\n\n${(text || '(nothing)').slice(-12000)}`, c.kind === 'room' ? 'room' : 'bee', { ...(c.kind === 'room' ? { room: c.room, free: true } : {}), from: name, show: `${name} ${how}: ${lastLine(text)}`, evDepth: (a.ctx || {}).evDepth })
     else h.log(c, { role: 'system', text: `${name} ${how}: ${lastLine(text)}`, to: a.id })
   }
   // A chat is stopped before its turn, given up on, or deleted: no round will end that says so, so whoever waits for it is told here

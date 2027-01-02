@@ -98,6 +98,23 @@ const FACES = {
 // A new bee is not given one of these places as long as others are left, in whatever set: a place stays when the set is changed
 const STAFF = { dreamer: { bee: 19, maid: 16, butler: 19 }, gardener: { bee: 5, maid: 20, butler: 15 }, keeper: { bee: 12, maid: 1, butler: 16 } }
 for (const id of ['witch', 'wizard', 'cat', 'dog', 'animal', 'sea', 'robot']) for (const j of Object.values(STAFF)) j[id] = j.bee          // drawn for it: somebody who sleeps, who gardens and who reads, in the same places
+// The Court: who looks after the hive, in the section on top of the sidebar. What each of them is for, as the user reads it when they open one.
+// job: the line under the name · what: one sentence · can: what to come to them for · ask: a few things to begin with · hint: in the empty message box
+const COURT = {
+  queen: { job: 'Hands out the work', what: n => `${n} leads every bee. Tell her what you want done, and she sees to it.`,
+    can: [['users', 'She picks the bees, hands out the work, waits for it and sums it up'], ['list', 'Ask her what everyone is doing, or what is not finished'], ['at', 'Write @name to speak to one bee yourself']],
+    ask: ['What is everyone doing?', 'What changed today, and what is not finished?', 'Split this up and get it done: '] },
+  dreamer: { job: 'Looks after the memories', what: n => `${n} looks after what the hive remembers: how you like things done, and what each bee knows about its work.`,
+    can: [['moon', 'Every night it reads the new chats and keeps what will still matter weeks from now'], ['search', 'Ask what the hive remembers, and where a line comes from'], ['edit', 'Have it remember, correct or forget something, for one bee or for all of them']],
+    ask: ['What do you remember about me?', 'Which memories are out of date, or say the same thing twice?', 'Remember for every bee: '], hint: 'Ask what the hive remembers, or say what it should remember' },
+  gardener: { job: 'Looks after the skills', what: n => `${n} looks after the skills: written steps for work that comes up again, which the bees start with.`,
+    can: [['moon', 'Every night it reads the new chats and writes down the steps that worked'], ['search', 'Ask which skills there are, and which bees get them'], ['edit', 'Have it write, change or remove one, or turn what a bee just did into a skill']],
+    ask: ['Which skills are there, and who gets them?', 'Look at the latest chats: is there a skill worth writing?', 'Write a skill for: '], hint: 'Ask about the skills, or say what should be written down' },
+  keeper: { job: 'Looks after the wikis', what: n => `${n} looks after the wikis: what is known about a subject, with its sources.`,
+    can: [['link', 'Give it a link, a file or a text, and it works that into the pages'], ['search', 'Ask anything the wikis cover. It answers from the pages and names them'], ['edit', 'Tell it what is wrong on a page, or have it check a whole wiki']],
+    ask: ['What is in the wikis?', 'Check the wikis for things that contradict each other', 'Keep this in the wiki: '], hint: 'Ask the wikis, or hand over something to keep' },
+}
+const courtCan = k => `<div class="can">${COURT[k].can.map(([i, t]) => `<div>${ICON[i]}<span>${esc(t)}</span></div>`).join('')}</div>`
 const SKINS = {
   bee: { name: 'Bees', about: 'Honey bee, bumblebee, orchid bee, hornet: every bee is another kind' },
   maid: { name: 'Maids', about: 'From the Victorian housekeeper to the fox shrine maid' },
@@ -201,11 +218,13 @@ const STICKER = {
 const stickerSvg = (name, who, size = 84) => (STICKER[name] ? beeSvg(who || { color: '#F6C86B', face: String(Object.keys(STICKER).indexOf(name)) }, STICKER[name][1], size, false, '', STICKER[name][2]) : '')
 const queenSvg = (size = 44, mood = 'happy', anim = '') => beeSvg('#F6C86B', mood, size, true, anim)
 // The bee drawing for a bee's current status
-const beeOf = (a, size = 44) => beeSvg(a, moodOf(a.status), size, false, a.status, '', rankOf(a.xp).i)
+const beeOf = (a, size = 44) => a.plain ? beeFace(a, size) : beeSvg(a, moodOf(a.status), size, false, a.status, '', rankOf(a.xp).i)
 // The same bee with a fixed expression, for avatars in conversations
-const beeFace = (a, size = 28, mood = 'happy', anim = '') => beeSvg(a, mood, size, false, anim, '', rankOf(a.xp).i)
+// A chat in a project without a bee shows the CLI it runs on
+const beeFace = (a, size = 28, mood = 'happy', anim = '') => a.plain ? `<span class="cli-f" style="width:${size}px;height:${size}px">${engineIcon({ id: a.engine }, Math.round(size * .78))}</span>` : beeSvg(a, mood, size, false, anim, '', rankOf(a.xp).i)
 // The rank next to a bee's name
 function rankChip(a) {
+  if (a.staff) return ''          // ranks are for the user's own bees
   const r = rankOf(a.xp)
   return `<span class="rank" style="--rc:${r.c}" title="${r.name} · ${r.xp} round${r.xp === 1 ? '' : 's'} finished${r.next ? ` · ${r.need} more to ${r.next}` : ''}"><i></i>${r.name}</span>`
 }
@@ -580,7 +599,7 @@ if (typeof document !== 'undefined') document.addEventListener('error', e => {
 // A bee's Home Chat is the bee itself. Every further chat is a record of its own that falls back to the bee for everything it does not
 // say (engine, model, folder, role), so only what belongs to one conversation is kept apart: its session, its queue, how it is doing
 const CHAT_OWN = ['sessionId', 'sessionCwd', 'context', 'given', 'costMark', 'queue', 'qhold', 'ctx', 'tail', 'approvals', 'asks', 'hand', 'runStart', 'lastRunAt', 'lastEndAt', 'lastCost', 'interrupted',
-  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn', 'ran', 'knows']
+  'lastSchedKey', 'evt', 'inbox', 'after', 'chatRelay', 'needsSetup', 'startAfterSetup', 'squadName', 'prompt', 'limit', 'title', 'kind', 'space', 'fork', 'carry', 'auto', 'look', 'depth', 'from', 'back', 'told', 'quiet', 'pin', 'schedOff', 'ranOn', 'ran', 'knows', 'again']
 function asChat(bee, rec) {
   const base = Object.create(bee)
   for (const k of CHAT_OWN) base[k] = undefined
@@ -589,8 +608,8 @@ function asChat(bee, rec) {
 }
 // The pages: the bees and chats as the main process sent them, each chat put back on top of its bee
 function takeBees(S, d) {
-  S.agents = d.agents; S.keeper = d.keeper || null          // the Librarian has chats like a bee but is none of the user's own
-  const by = new Map([...d.agents, ...(S.keeper ? [S.keeper] : [])].map(a => [a.id, a]))
+  S.agents = d.agents; S.court = d.court || []; S.hosts = d.hosts || []; S.keeper = S.court.find(a => a.staff === 'keeper') || null          // those who look after the hive have chats like a bee but are none of the user's own
+  const by = new Map([...d.agents, ...S.court, ...S.hosts].map(a => [a.id, a]))
   S.chats = (d.chats || []).filter(c => by.has(c.bee)).map(c => asChat(by.get(c.bee), c))
 }
 // What a chat is called until the user names it: the start of its first message
@@ -651,5 +670,12 @@ function popup(html, onOpen) {
   })
 }
 
+// Words to begin with, put into a message box. What the user is writing stays, and they come after it; another suggestion, when that was not touched, takes the place of the last one
+const hint = { own: '', all: null }
+function withHint(now, text) {
+  if (now !== hint.all) hint.own = now.trimEnd()
+  return (hint.all = hint.own ? hint.own + '\n\n' + text : text)
+}
+
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { enterDoes, nextLine, mdRules, linkEnd, APP_LINKS, MD_LINKS, noMarks, permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { takeBees, beeFace, withHint, enterDoes, nextLine, mdRules, linkEnd, APP_LINKS, MD_LINKS, noMarks, permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, COURT, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

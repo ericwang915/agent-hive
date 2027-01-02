@@ -14,6 +14,12 @@ const chatById = id => byId(id) || (S.chats || []).find(c => c.id === id)
 const chatsOf = a => (S.chats || []).filter(c => c.bee === a.id)
 const allOf = a => [a, ...chatsOf(a)]
 const beeOfChat = c => (c.bee ? byId(c.bee) : c)
+// The chats of a project that belong to no bee hang on a record of the project (plain)
+const hostOf = p => S.hosts.find(x => x.plain === p.id)
+const talksOf = p => { const h = hostOf(p); return h ? chatsOf(h).filter(c => !c.space).sort((x, y) => chatAt(y) - chatAt(x)) : [] }
+const newChatOf = b => (b.plain ? `New chat in ${b.name}` : `New chat with ${b.name}`)
+// The CLIs a new chat can run on beside the usual one
+const otherClis = (now, run) => S.engines.filter(e => e.installed && !e.custom && e.template === null && e.id !== now).map(e => ({ label: e.label, icon: engineIcon(e, 15), run: () => run(e.id) }))
 const chatName = c => (c.bee ? c.title || 'New chat' : 'Home Chat')
 // what a bee is doing, over all its chats
 const busyOf = a => allOf(a).filter(c => c.status === 'running'), waitsOf = a => allOf(a).filter(chatWaits)
@@ -54,7 +60,7 @@ function showFrame(id, o) {
   laySplit()
 }
 // Which chats are in front of the user, for the app: what is said in them is read, and sends no notification
-const tellView = () => { const up = view === 'bee' && !(R.open && R.wide); hive.call('viewing', up ? chatId : '', up ? splitId : '') }
+const tellView = () => { const up = view === 'bee' && !(R.open && R.wide); hive.call('viewing', up ? chatId : '', up ? splitId : '', R.open ? R.cur : '') }
 // Two chats beside each other: the one in front and splitId
 function laySplit() {
   if (splitId && (!chatById(splitId) || splitId === chatId)) splitId = ''
@@ -75,7 +81,7 @@ function splitMenu(f) {
   if (splitId) return ACT['split-close']()
   const r = f.getBoundingClientRect(), here = byId(beeId), more = beeTabs.filter(x => x !== chatId).map(chatById).filter(Boolean).slice(-10)
   showCtx({ clientX: r.right - 260, clientY: r.top + 34, preventDefault() {} }, [
-    { label: `New chat with ${here.name}`, icon: ICON.plus, run: async () => { const c = await call('chatNew', beeId, {}); if (c && c.id) { beeTabs.push(c.id); splitWith(c.id) } } },
+    { label: newChatOf(here), icon: ICON.plus, run: async () => { const c = await call('chatNew', beeId, {}); if (c && c.id) { beeTabs.push(c.id); splitWith(c.id) } } },
     more.length && { head: 'Open beside this one' }, ...more.map(c => ({ label: chatName(c) === 'Home' ? c.name : chatName(c), icon: beeFace(c, 16), run: () => splitWith(c.id) })),
   ])
 }
@@ -90,6 +96,7 @@ window.addEventListener('message', e => {
   if (d.hive === 'open' && chatById(String(d.id))) openBee(String(d.id), { text: typeof d.text === 'string' ? d.text.slice(0, 200000) : '' })
   if (d.hive === 'up') { const f = from[1]; f._up = true; for (const m of f._say || []) f.contentWindow.postMessage({ hive: 'show', ...m }, '*'); delete f._say; f._beside = false; tellBeside() }
   if (d.hive === 'panel') togglePanel()
+  if (d.hive === 'skill' && G && G.skills.some(s => s.name === d.name)) { skillEdit = d.name; openSkillEditor() }
   if (d.hive === 'file') { fileAt.set(from[0], d.own ? 'own:' + d.own : String(d.rel || '')); if (view === 'bee' && beeTab === 'files' && from[0] === chatId) renderBee() }
   if (d.hive === 'saved' && view === 'bee' && ['files', 'changes'].includes(beeTab) && from[0] === chatId) loadBeeChanges(true)
   if (d.hive === 'split') splitMenu(from[1])
@@ -106,12 +113,16 @@ function togglePanel() {
 }
 
 // ───────── A bee's page ─────────
+let tabWas = ''
 function openBee(id, o = {}) {
   const c = chatById(id), bee = c && beeOfChat(c)
   if (!bee && (o.tries || 0) < 30) return void setTimeout(() => openBee(id, { ...o, tries: (o.tries || 0) + 1 }), 50)          // just made: the news of it is on its way
   if (!bee) return toast('No longer exists')
+  if (c.plain && !c.bee) { const l = chatsOf(c).sort((x, y) => chatAt(y) - chatAt(x))[0]; return l ? openBee(l.id, o) : openProject(c.plain) }
   if (beeId !== bee.id) { if (memEdit === beeId) memEdit = null }
-  if (chatId !== id) { FS = null; if (beeTab === 'project' && beeFrom !== 'project') beeTab = 'files' }          // a bee from the list shows its own folder; the project is for who comes from the projects
+  if (chatId !== id) { FS = null; if (beeTab === 'project' && beeFrom !== 'project' && !bee.plain) beeTab = 'files' }          // a bee from the list shows its own folder; the project is for who comes from the projects
+  // who looks after the hive opens on what it is for, and a project's chat on the project; the tab that was open before is there again with the next bee
+  if (beeId !== bee.id) { const own = b => !!b && !!(b.staff || b.plain); if (own(bee) && !own(byId(beeId))) { tabWas = beeTab; beeTab = tabsOf(bee)[0] } else if (!own(bee) && tabWas) { beeTab = tabWas; tabWas = '' } }
   beeId = bee.id; chatId = id; beeLast[bee.id] = id
   if (c.hand && !o.tab) { beeTab = 'browser'; panelOpen = true }
   if (splitId === id) splitId = ''
@@ -122,9 +133,10 @@ function openBee(id, o = {}) {
   showFrame(id, o)
   tellView()
 }
-// a click on a bee goes to the chat of it that was open last
+// ⌘1 to ⌘9 and the search go to the chat of a bee that was open last; a click in the sidebar to its Home Chat
 const beeLast = {}
 const openLast = id => openBee(beeLast[id] && chatById(beeLast[id]) ? beeLast[id] : id)
+const newTalk = async (project, engine) => { const r = await call('projectTalk', project, { engine }); if (r) { beeFrom = 'project'; openBee(r.id) } }          // a chat in a project, without a bee
 async function newChat(id, engine) { const r = await call('chatNew', id, { engine }); if (r) openBee(r.id) }
 const saveTabs = () => { try { localStorage.setItem('bee-tabs', JSON.stringify(beeTabs)) } catch {} }
 // The open chats, as tabs above the one in front
@@ -138,7 +150,7 @@ function renderStrip() {
 const shutTabs = []
 function reopenTab() { let x; while ((x = shutTabs.pop()) && (!chatById(x.id) || beeTabs.includes(x.id)));  if (!x) return toast('No closed chat to open'); beeTabs.splice(Math.min(x.at, beeTabs.length), 0, x.id); openBee(x.id) }
 // The chats that wait for the user, the one waiting longest first; pressed again it goes on to the next
-const waitingNow = () => [...S.agents, ...(S.keeper ? [S.keeper] : []), ...S.chats].filter(chatWaits).sort((x, y) => chatAt(x) - chatAt(y))
+const waitingNow = () => [...everyBee(), ...S.chats].filter(chatWaits).sort((x, y) => chatAt(x) - chatAt(y))
 function nextWaiting() { const l = waitingNow(); if (!l.length) return toast('Nothing waits for you'); openBee(l[(l.findIndex(c => view === 'bee' && c.id === chatId) + 1) % l.length].id) }
 function closeTab(id) {
   const i = beeTabs.indexOf(id), next = beeTabs[i + 1] || beeTabs[i - 1]
@@ -155,33 +167,33 @@ function renderBee() {
   if (!a) { dropFrame(chatId); beeId = chatId = ''; return show('hive') }
   if (!chatById(chatId)) { dropFrame(chatId); return openBee(beeId) }          // the chat was deleted: back to the Home Chat
   if (!(R.open && R.wide)) for (const c of [chatById(chatId), splitId && chatById(splitId)]) if (c && chatFresh(c)) { chatSeen[c.id] = Date.now(); saveChats() }
-  if (!tabsOf(a).includes(beeTab)) beeTab = beeTab === 'project' && !a.keeper ? 'files' : 'home'
+  if (!tabsOf(a).includes(beeTab)) beeTab = a.staff || a.plain ? tabsOf(a)[0] : beeTab === 'project' ? 'files' : 'home'
   laySplit()
   renderStrip()
   $('#bee-panel').hidden = !panelOn()
   tellBeside()
   $('#bee-panel').classList.toggle('web', beeTab === 'browser' && Web.has(chatId))
-  if (!panelOn() || (memEdit && $('#bee-body #mem-text')) || $('#bee-body :is(#task-new, #bc-msg, #bc-q, #bf-q):focus')) return renderBeeHead(a)      // text being written is left alone
+  if (!panelOn() || (memEdit && $('#bee-body #mem-text')) || $('#bee-body :is(#task-new, #bc-msg, #bc-q, #bf-q, [data-night]):focus')) return renderBeeHead(a)      // text being written is left alone
   renderBeeHead(a)
   if (beeTab === 'files') loadBeeFiles()
   if (beeTab === 'changes' || beeTab === 'files') loadBeeChanges()
-  setHtml($('#bee-body'), beeTab === 'files' ? beeFilesHtml(a) : beeTab === 'changes' ? beeChanges() : beeTab === 'browser' ? '<div id="web"></div>' : beeTab === 'memory' ? beeMemory(a) : beeTab === 'skills' ? beeSkills(a) : beeTab === 'wiki' ? beeWiki(a) : beeTab === 'project' ? beeProject(a) : a.keeper ? keeperHome(a) : beeHome(a))
+  setHtml($('#bee-body'), beeTab === 'files' ? beeFilesHtml(a) : beeTab === 'changes' ? beeChanges() : beeTab === 'browser' ? '<div id="web"></div>' : beeTab === 'memory' ? beeMemory(a) : beeTab === 'skills' ? beeSkills(a) : beeTab === 'wiki' ? beeWiki(a) : beeTab === 'project' ? beeProject(a) : a.staff ? courtHome(a) : beeHome(a))
   if (beeTab === 'browser') Web.draw(chatId)
 }
 const PTABS = [['home', 'Home', 'house'], ['files', 'Files', 'files'], ['changes', 'Changes', 'branch'], ['browser', 'Browser', 'globe'], ['memory', 'Memory', 'brain'], ['skills', 'Skills', 'blocks'], ['wiki', 'Wiki', 'book'], ['project', 'Project', 'folder']]
-// The Librarian has no folder to work in, and no skills of its own. Project is there for a bee that works in one
-const tabsOf = a => (a.keeper ? ['home', 'browser', 'memory', 'wiki'] : PTABS.map(t => t[0]).filter(k => k !== 'project' || projHere(a)))
+// Who looks after the hive has no folder to work in, and no skills of its own. Project is there for a bee that works in one
+const tabsOf = a => (a.keeper ? ['home', 'browser', 'memory', 'wiki'] : a.staff ? ['home', 'memory'] : a.plain ? ['project', 'files', 'changes', 'browser'] : PTABS.map(t => t[0]).filter(k => k !== 'project' || projHere(a)))
 function renderBeeHead(a) {
   const own = G ? G.skills.filter(s => s.scope && s.scope.bees.includes(a.id)).length : 0, need = waitsOf(a).length, now = statusOf(a)
   const c = chatById(chatId) || a, n0 = { home: need, changes: (c.changes || {}).files || 0, browser: c.hand ? 1 : 0, skills: own }, on = tabsOf(a)
-  setHtml($('#bee-tabs'), PTABS.filter(([k]) => on.includes(k)).map(([k, l, i]) => { const n = n0[k] || 0, hot = k === 'home' || k === 'browser'; return `<button class="pt${beeTab === k ? ' on' : ''}" data-act="bee-tab" data-k="${k}" title="${l}">${ICON[i]}${beeTab === k ? `<span class="lb">${l}</span>` : ''}${n && (beeTab === k || hot || k === 'changes') ? `<span class="n${hot ? ' hot' : ''}">${n}</span>` : ''}</button>` }).join('') + `<span class="grow"></span><button class="ib" data-act="bee-panel" title="Hide this panel">${ICON.dock}</button>`)
+  setHtml($('#bee-tabs'), on.map(k => PTABS.find(t => t[0] === k)).map(([k, l, i]) => { const n = n0[k] || 0, hot = k === 'home' || k === 'browser'; return `<button class="pt${beeTab === k ? ' on' : ''}" data-act="bee-tab" data-k="${k}" title="${l}">${ICON[i]}${beeTab === k ? `<span class="lb">${l}</span>` : ''}${n && (beeTab === k || hot || k === 'changes') ? `<span class="n${hot ? ' hot' : ''}">${n}</span>` : ''}</button>` }).join('') + `<span class="grow"></span><button class="ib" data-act="bee-panel" title="Hide this panel">${ICON.dock}</button>`)
   $('#bee-top').hidden = beeTab !== 'home'          // these have a heading of their own
   const n = busyOf(a).length, line = need ? 'Needs you' : now === 'running' ? (n > 1 ? `Working in ${n} chats` : 'Working') : STATUS[a.status] || a.status
   setHtml($('#bee-top'), `<button class="face-b" data-act="bee-look" data-id="${a.bee || a.id}" title="Change how it looks">${pic(a, need ? 'ask' : now === 'running' ? 'run' : a.status === 'error' ? 'err' : '', 36)}</button><div class="grow"><div class="nmrow"><b class="ell">${esc(a.name)}</b>${rankChip(a)}</div><div class="sub ell">${esc(line)} · ${esc(subline(a))}</div></div>${mainBtn(a, true)}${iconBtns(a)}`)
 }
 // A part of the panel. Its heading folds it, and it stays folded
 const shutSecs = new Set(saved('ps-shut', []))
-const sec = (title, body, extra = '', n = 0) => { const k = title.replace(/<[^>]*>/g, ''), shut = shutSecs.has(k); return `<div class="ps${shut ? ' shut' : ''}"><div class="ps-h"><button class="fold" data-act="ps-fold" data-k="${k}"><span class="ell">${title}</span>${shut && n ? `<span class="cnt">${n}</span>` : ''}${ICON.caret}</button>${shut ? '' : extra}</div>${shut ? '' : body}</div>` }
+const sec = (title, body, extra = '', n = 0) => { const k = title.replace(/<span class="cnt">.*?<\/span>/g, '').replace(/<[^>]*>/g, '').trim(), shut = shutSecs.has(k); return `<div class="ps${shut ? ' shut' : ''}"><div class="ps-h"><button class="fold" data-act="ps-fold" data-k="${k}"><span class="ell">${title}</span>${shut && n ? `<span class="cnt">${n}</span>` : ''}${ICON.caret}</button>${shut ? '' : extra}</div>${shut ? '' : body}</div>` }
 const prow = (icon, title, value, attrs = '') => `<${attrs ? 'button' : 'div'} class="pr" ${attrs}>${icon}<span class="t ell">${title}</span><span class="v ell">${value}</span></${attrs ? 'button' : 'div'}>`
 
 // Who it is, in its own words: the first lines of SOUL.md, which opens in the editor
@@ -265,8 +277,8 @@ const folderOf = a => { const c = chatById(chatId) || a, sp = c.space && spaceBy
 function beeFilesHtml(a) {
   if (!BF || BF.id !== a.id) return '<div class="mute pad">Looking…</div>'
   const d = folderOf(a), n = BF.skills.length
-  return fxHead(a.name, '') + BF.own.map(f => ownRow(f)).join('')
-    + `<div class="fr own" role="button" tabindex="0" data-act="sk-fold" title="The skills it starts with">${car(skOpen && n)}${ICON.blocks}<span class="t">skills</span><span class="v">${n || 'none yet'}</span><button class="ib sm hv" data-act="skill-new" data-bee-for="${a.id}" title="Write a skill only this bee gets">${ICON.plus}</button></div>` + (skOpen ? BF.skills.map(f => ownRow(f, 1)).join('') : '')
+  return fxHead(a.plain ? 'What it starts with' : a.name, '') + BF.own.map(f => ownRow(f)).join('')
+    + `<div class="fr own" role="button" tabindex="0" data-act="sk-fold" title="The skills it starts with">${car(skOpen && n)}${ICON.blocks}<span class="t">skills</span><span class="v">${n || 'none yet'}</span><button class="ib sm hv" data-act="skill-new" ${a.plain ? `data-project-for="${a.plain}" title="Write a skill for this project"` : `data-bee-for="${a.id}" title="Write a skill only this bee gets"`}>${ICON.plus}</button></div>` + (skOpen ? BF.skills.map(f => ownRow(f, 1)).join('') : '')
     + `<div class="fx-gap"></div>` + fxHead(d.name, tilde(d.path, S.home), ibtn('bf-find', 'search', 'Search the files', !!FS) + ibtn('bf-fold', 'fold', 'Close all folders') + ibtn('tree-again', 'refresh', 'Look again') + ibtn('bf-more', 'more', 'More'))
     + (FS ? `<div class="bf-s">${ICON.search}<input type="text" id="bf-q" spellcheck="false" autocomplete="off" placeholder="A name, or text in a file" value="${esc(FS.q)}"><button class="ib sm" data-act="bf-find" title="Close (Esc)">${ICON.x}</button></div><div id="bf-found">${foundRows()}</div>` : `<div id="bf-tree">${treeRows('', 0)}</div>`)
 }
@@ -423,9 +435,9 @@ document.addEventListener('keydown', e => {
 function beeMemory(a) {
   if (!G) return '<div class="mute pad">Looking…</div>'
   const p = projOf(a), lines = md => (md ? plural(md.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).length, 'line') : 'empty')
-  return sec('What it has learned', memCard(a.id, `<span class="dot" style="background:${esc(a.color)}"></span><b class="round">Its own memory</b>`, G.agents[a.id] || ''))
+  return sec(a.staff ? 'What you told it' : 'What it has learned', memCard(a.id, `<span class="dot" style="background:${esc(a.color)}"></span><b class="round">${a.staff ? 'About its own work' : 'Its own memory'}</b>`, G.agents[a.id] || '', a.staff && !a.keeper ? `Nothing yet. Tell it how you want the ${a.staff === 'dreamer' ? 'memories' : 'skills'} kept, and it does so at night too.` : ''))
     + sec('It also starts with', (p ? prow(projTile(p, 16), `Notes for ${esc(p.name)}`, lines((G.notes || {})[p.id]), 'data-act="bee-tab" data-k="project"') : '') + prow(ICON.hive, 'Shared memory', lines(G.hive), 'data-act="mem-hive"'))
-    + `<div class="mute pad">${G.memoryInject ? (a.keeper ? 'What you tell it to remember is kept here. What you write here stays.' : 'Dreamer reads its chats overnight and keeps this up to date. What you write here stays.') : 'New sessions are not given memory: switch that on under Memory.'} A change counts from its next session.</div>`
+    + `<div class="mute pad">${G.memoryInject ? (a.staff ? 'What you tell it to remember is kept here. What you write here stays.' : 'Dreamer reads its chats overnight and keeps this up to date. What you write here stays.') : 'New sessions are not given memory: switch that on under Memory.'} A change counts from its next session.</div>`
 }
 
 // ───────── Skills by who they are for ─────────
@@ -461,23 +473,25 @@ function readScope() {
 }
 
 // ───────── A project: a tab beside the chat, and a page of its own ─────────
-const projNotes = p => sec('Notes', G ? memCard(p.id, '<b class="round">Every bee here gets these</b>', (G.notes || {})[p.id] || '', 'How the project is built, what to watch out for, what is off limits. Every bee that works here starts with it.') : '')
-const projSkills = p => sec('Skills', (G ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id)) : []).map(s => `<div class="sk"><button class="main" data-act="skill-edit" data-n="${esc(s.name)}"><span class="nm ell">${esc(s.name)}</span><span class="ds">${esc(s.description) || 'No description'}</span></button></div>`).join('') + `<button class="side-new" data-act="skill-new" data-project-for="${p.id}">Write a skill for the bees of this project…</button>`)
+const projNotes = p => sec('Notes', G ? memCard(p.id, '<b class="round">Every bee and chat here gets these</b>', (G.notes || {})[p.id] || '', 'How the project is built, what to watch out for, what is off limits. Whoever works here starts with it.') : '')
+const projSkills = p => sec('Skills', (G ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id)) : []).map(s => `<div class="sk"><button class="main" data-act="skill-edit" data-n="${esc(s.name)}"><span class="nm ell">${esc(s.name)}</span><span class="ds">${esc(s.description) || 'No description'}</span></button></div>`).join('') + `<button class="side-new" data-act="skill-new" data-project-for="${p.id}">Write a skill for this project…</button>`)
+const projTalks = p => sec('Chats', talksOf(p).slice(0, 8).map(c => prow(c.status === 'running' ? '<span class="spin"></span>' : beeFace(c, 20), esc(chatName(c)), view === 'bee' && c.id === chatId ? 'this one' : chatAt(c) ? agoShort(chatAt(c)) : '', `data-act="talk" data-id="${c.id}"`)).join('') + `<button class="side-new" data-act="talk-new" data-id="${p.id}">New chat here…</button>`)
 function beeProject(a) {
   const p = projHere(a)
   const bees = beesIn(p)
   return `<div class="pj">${projTile(p, 36)}<div class="grow"><b class="round ell">${esc(p.name)}</b><div class="sub ell" title="${esc(p.path)}">${esc(tilde(p.path, S.home))}</div></div><button class="btn sm icon ghost" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button></div>`
-    + spacesHtml(p)
+    + projTalks(p) + spacesHtml(p)
     + sec('Bees', bees.map(b => prow(statusOf(b) === 'running' ? '<span class="spin"></span>' : beeFace(b, 22), esc(b.name), b.id === a.id ? 'this one' : esc(STATUS[b.status] || b.status), `data-act="chat" data-id="${b.id}"`)).join('') + (S.agents.length < S.max ? `<button class="side-new" data-act="project-hatch" data-id="${p.id}">New bee in this folder…</button>` : ''))
-    + projNotes(p) + projSkills(p) + filesSec(bees.map(b => b.id), 8)
+    + projNotes(p) + projSkills(p) + filesSec([...bees, hostOf(p)].filter(Boolean).map(b => b.id), 8)
 }
-// Picking a project goes to work in it: the chat of the bee that was busy there last, with the project beside it. Only a folder without bees shows its page
+// Picking a project goes to work in it: the chat that was busy there last, of a bee or of the project itself, with the project beside it. Where there is none yet, a new one begins
 function projectChat(id) {
   const p = projById(id)
   if (!p) return toast('No longer exists')
-  const b = beesIn(p).sort((x, y) => lastAt(y) - lastAt(x))[0]
-  if (!b) return openProject(id)
-  beeTab = 'project'; beeFrom = 'project'; panelOpen = true
+  const b = beesIn(p).sort((x, y) => lastAt(y) - lastAt(x))[0], t = talksOf(p)[0]
+  if (!b && !t) return newTalk(id)
+  if (t && (!b || chatAt(t) > lastAt(b))) { beeFrom = 'project'; return openBee(t.id) }
+  beeTab = 'project'; beeFrom = 'project'; panelOpen = true; tabWas = ''
   openLast(b.id)
 }
 function openProject(id) { if (!projById(id)) return toast('No longer exists'); if (memEdit && memEdit !== id) memEdit = null; projId = id; show('project') }
@@ -486,16 +500,16 @@ function renderProject() {
   const p = projById(projId), el = $('#v-project')
   if (!p) return show('hive')
   if (memEdit === p.id && $('#v-project #mem-text')) return
-  const bees = beesIn(p), ids = bees.map(b => b.id), rooms = R.rooms.filter(r => !queens(r) && r.members.some(id => ids.includes(id)))
+  const bees = beesIn(p), ids = [...bees, hostOf(p)].filter(Boolean).map(b => b.id), rooms = R.rooms.filter(r => !queens(r) && r.members.some(id => ids.includes(id)))
   const run = bees.filter(b => b.status === 'running').length
   const cols = Math.max(1, Math.floor((el.clientWidth - 72 + GAP) / (300 + GAP))), colW = (el.clientWidth - 72 - (cols - 1) * GAP) / cols, done = new Set()
   let cards = ''
   for (const b of bees) { if (done.has(b.id)) continue; const team = Team.teamOf(S.agents, b.id); team.forEach(m => done.add(m.id)); cards += team.length > 1 ? teamHtml(team, cols, colW) : cardHtml(b) }
-  setHtml(el, `<div class="page-head">${projTile(p, 44)}<div class="grow"><h1 class="round">${esc(p.name)}</h1><div class="sub">${esc(tilde(p.path, S.home))} · ${plural(bees.length, 'bee')}${run ? ` · ${run} working` : ''}</div></div>
-      <button class="btn" data-act="project-reveal" data-id="${p.id}">${ICON.finder}Finder</button><button class="btn icon" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="btn primary" data-act="project-hatch" data-id="${p.id}">${ICON.plus}New bee here</button></div>
-    <h2 class="ph2 round">Bees</h2><div class="grid">${cards}${S.agents.length < S.max ? `<button class="empty-slot" data-act="project-hatch" data-id="${p.id}">${ICON.plus}<span>${bees.length ? 'Another bee in this folder' : 'The first bee for this folder'}</span></button>` : ''}</div>
+  setHtml(el, `<div class="page-head">${projTile(p, 44)}<div class="grow"><h1 class="round">${esc(p.name)}</h1><div class="sub">${esc(tilde(p.path, S.home))} ${bees.length ? ` · ${plural(bees.length, 'bee')}` : ''}${run ? ` · ${run} working` : ''}</div></div>
+      <button class="btn" data-act="project-reveal" data-id="${p.id}">${ICON.finder}Finder</button><button class="btn icon" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="btn" data-act="project-hatch" data-id="${p.id}">${ICON.plus}New bee here</button><button class="btn primary" data-act="talk-new" data-id="${p.id}">${ICON.chat}New chat</button></div>
+    ${bees.length ? `<h2 class="ph2 round">Bees</h2><div class="grid">${cards}${S.agents.length < S.max ? `<button class="empty-slot" data-act="project-hatch" data-id="${p.id}">${ICON.plus}<span>Another bee in this folder</span></button>` : ''}</div>` : ''}
     ${spacesHtml(p, true)}
-    <div class="pcols"><div>${projNotes(p)}</div>
+    <div class="pcols"><div>${projTalks(p)}${projNotes(p)}</div>
       <div>${projSkills(p)}
       ${rooms.length ? sec('Groups', rooms.map(r => prow(`<span class="ric">${roomIcon(r, 16)}</span>`, esc(r.name), plural(roomBees(r).length, 'bee'), `data-act="room-main" data-id="${r.id}"`)).join('')) : ''}${filesSec(ids, 8)}</div></div>`)
 }
@@ -503,14 +517,14 @@ function projectMenu(e, id) {
   const p = projById(id)
   if (!p) return
   showCtx(e, [
-    beesIn(p).length && { label: 'Open the chat', icon: ICON.chat, run: () => projectChat(id) },
+    { label: 'New chat', icon: ICON.chat, run: () => newTalk(id) },
     { label: 'Overview', icon: ICON.folder, run: () => openProject(id) },
     { label: 'New bee here…', icon: ICON.plus, run: () => openHatch({ workspace: p.path }) },
     { label: 'New workspace…', icon: ICON.branch, run: () => openSpace({ project: id }) },
     { label: 'Setup command…', icon: ICON.terminal, run: () => openSetup(id) },
     { label: 'Rename', icon: ICON.edit, run: () => { projRen = id; renderProjects(); const i = $('#proj-rename'); if (i) { i.focus(); i.select() } } },
     { label: 'Show in Finder', icon: ICON.finder, run: () => call('projectReveal', id) },
-    ...(beesIn(p).length ? [] : ['-', { label: 'Remove from the list', icon: ICON.trash, danger: true, run: async () => { if (confirm(`Remove ${p.name} from the list? Its notes go too; the folder is untouched.`)) await call('projectRemove', id) } }]),
+    ...(beesIn(p).length ? [] : ['-', { label: 'Remove from the list', icon: ICON.trash, danger: true, run: async () => { if (confirm(`Remove ${p.name} from the list? Its notes${hostOf(p) && chatsOf(hostOf(p)).length ? ' and chats' : ''} go too; the folder is untouched.`)) await call('projectRemove', id) } }]),
   ])
 }
 const spaceById = id => (S.spaces || []).find(x => x.id === id)
@@ -529,6 +543,7 @@ function spaceMenu(e, id) {
   showCtx(e, [
     at && { label: 'Open', icon: ICON.chat, run: () => openBee(at.id) },
     at && { label: 'Changes and pull request', icon: ICON.pr, run: () => openBee(at.id, { tab: 'changes' }) },
+    { label: 'New chat', icon: ICON.plus, run: async () => { const r = await call('spaceChat', id, ''); if (r) { beeFrom = 'project'; openBee(r.id) } } },
     x.link && x.link.url && { label: `Open #${x.link.number} on GitHub`, icon: ICON.link, run: () => call('openLink', x.link.url) },
     more.length && { head: 'Another bee works in it too' }, ...more.map(a => ({ label: a.name, icon: beeFace(a, 18), run: async () => { const r = await call('spaceChat', id, a.id); if (r) openBee(r.id) } })), more.length && '-',
     { label: 'Rename…', icon: ICON.edit, run: async () => { const r = await askText('Rename the workspace', x.name, 60); if (r) call('spaceRename', id, r) } },
@@ -565,7 +580,7 @@ const BEE_ACT = {
     const id = el.dataset.id, l = (byId(id) || {}).look || {}, set = x => call('lookSet', id, { on: true, every: l.every || 12, ...x })
     showCtx(under(el), [{ label: 'Look now', icon: ICON.eye, run: async () => { if (await call('look', id)) toast('Looking around. What it finds shows up here') } }, { head: 'By itself' }, ...[8, 12, 16, 20].map(n => ({ label: `Every ${n} hours`, icon: l.on && (l.every || 12) === n ? ICON.check : '', run: () => set({ every: n }) })), { label: 'Never', icon: l.on ? '' : ICON.check, run: () => set({ on: false }) }])
   },
-  'ps-fold': el => { const k = el.dataset.k; shutSecs.has(k) ? shutSecs.delete(k) : shutSecs.add(k); keep('ps-shut', [...shutSecs]); renderBee() },
+  'ps-fold': el => { const k = el.dataset.k; shutSecs.has(k) ? shutSecs.delete(k) : shutSecs.add(k); keep('ps-shut', [...shutSecs]); renderBee(); if (R.open && curRoom()) paintSide(curRoom()) },
   'bc-again': () => loadBeeChanges(true),
   'bc-do': el => gitDo(el.dataset.k),
   'bc-file': el => showDiff(el.dataset.p),
@@ -592,7 +607,9 @@ const BEE_ACT = {
   'space-more': el => { const r = el.getBoundingClientRect(); spaceMenu({ clientX: r.right - 190, clientY: r.bottom + 4, preventDefault() {} }, el.dataset.id) },
   'space-new': el => openSpace({ project: el.dataset.id }),
   'project-page': el => openProject(el.dataset.id),
-  'project-add': el => { const r = el.getBoundingClientRect(), p = projById(el.dataset.id); showCtx({ clientX: r.left - 160, clientY: r.bottom + 4, preventDefault() {} }, [{ label: 'New workspace on a branch…', icon: ICON.branch, run: () => openSpace({ project: p.id }) }, { label: 'From a GitHub issue or PR…', icon: ICON.pr, run: () => { GH.project = p.id; taskTab = 'issue'; show('tasks') } }, { label: 'New bee here…', icon: ICON.plus, run: () => openHatch({ workspace: p.path }) }]) },
+  'talk-new': el => newTalk(el.dataset.id),
+  talk: el => { beeFrom = 'project'; openBee(el.dataset.id) },
+  'project-add': el => { const r = el.getBoundingClientRect(), p = projById(el.dataset.id), clis = otherClis((hostOf(p) || {}).engine, k => newTalk(p.id, k)); showCtx({ clientX: r.left - 160, clientY: r.bottom + 4, preventDefault() {} }, [{ label: 'New chat', icon: ICON.chat, run: () => newTalk(p.id) }, clis.length && { label: 'New chat on', icon: ICON.chat, sub: clis }, '-', { label: 'New workspace on a branch…', icon: ICON.branch, run: () => openSpace({ project: p.id }) }, { label: 'From a GitHub issue or PR…', icon: ICON.pr, run: () => { GH.project = p.id; taskTab = 'issue'; show('tasks') } }, { label: 'New bee here…', icon: ICON.plus, run: () => openHatch({ workspace: p.path }) }]) },
   'scope-all': () => { $('#scope .scope-list').hidden = true; $('#scope [data-act="scope-all"]').classList.add('on'); $('#scope [data-act="scope-some"]').classList.remove('on') },
   'scope-some': () => { $('#scope .scope-list').hidden = false; $('#scope [data-act="scope-some"]').classList.add('on'); $('#scope [data-act="scope-all"]').classList.remove('on') },
   project: el => projectChat(el.dataset.id),
@@ -600,16 +617,16 @@ const BEE_ACT = {
   'tab-close': el => closeTab(el.dataset.id),
   'tab-new': el => {
     const r = el.getBoundingClientRect(), here = byId(beeId), more = S.agents.filter(a => a.id !== beeId).sort((x, y) => lastAt(y) - lastAt(x)).slice(0, 14)
-    const others = S.engines.filter(e => e.installed && !e.custom && e.template === null && here && e.id !== here.engine), on = e => engineIcon(e, 15)
+    const others = here ? otherClis(here.engine, k => newChat(here.id, k)) : [], on = e => engineIcon(e, 15)
     showCtx({ clientX: r.left, clientY: r.bottom + 4, preventDefault() {} }, [
-      here && { label: `New chat with ${here.name}`, icon: ICON.chat, run: () => newChat(here.id) }, others.length && { head: 'New chat on' }, ...others.map(e => ({ label: e.label, icon: on(e), run: () => newChat(here.id, e.id) })), '-',
-      here && !here.keeper && { label: 'Terminal', icon: ICON.terminal, run: () => openBee(chatId, { term: 'shell' }) }, here && !eng(here.engine).away && { label: 'Web page', icon: ICON.globe, run: () => { beeTab = 'browser'; panelOpen = true; openBee(chatId) } },
-      here && !here.keeper && { label: 'New file', icon: ICON.newFile, run: () => openBee(chatId, { make: 'file' }) },
-      here && !here.keeper && eng('claude').installed && { label: 'Claude Agent Teams, in a terminal', icon: on(eng('claude')), run: () => openBee(chatId, { term: 'teams' }) }, '-',
+      here && { label: newChatOf(here), icon: ICON.chat, run: () => newChat(here.id) }, others.length && { head: 'New chat on' }, ...others, '-',
+      here && !here.staff && { label: 'Terminal', icon: ICON.terminal, run: () => openBee(chatId, { term: 'shell' }) }, here && tabsOf(here).includes('browser') && !eng(here.engine).away && { label: 'Web page', icon: ICON.globe, run: () => { beeTab = 'browser'; panelOpen = true; openBee(chatId) } },
+      here && !here.staff && { label: 'New file', icon: ICON.newFile, run: () => openBee(chatId, { make: 'file' }) },
+      here && !here.staff && eng('claude').installed && { label: 'Claude Agent Teams, in a terminal', icon: on(eng('claude')), run: () => openBee(chatId, { term: 'teams' }) }, '-',
       more.length && { label: 'Open another bee', icon: ICON.hive, sub: more.map(a => ({ label: a.name, icon: beeFace(a, 18), run: () => { beeFrom = ''; openLast(a.id) } })) }, { label: 'Hatch a bee…', icon: ICON.plus, run: () => openHatch({}) }, { label: 'New group…', icon: ICON.users, run: () => openGroup() }])
   },
   'project-new': el => showCtx(under(el), [{ label: 'Open a folder…', icon: ICON.folder, run: () => BEE_ACT['project-folder']() }, { label: 'Clone from Git…', icon: ICON.cloudDown, run: () => askClone() }]),
-  'project-folder': async () => { const p = await call('pickFolder'); if (typeof p !== 'string' || !p) return; const r = await call('projectAdd', p); if (r) openProject(r.id) },
+  'project-folder': async () => { const p = await call('pickFolder'); if (typeof p !== 'string' || !p) return; const r = await call('projectAdd', p); if (r) projectChat(r.id) },
   'clone-drop': el => call('cloneDrop', el.dataset.id),
   'clone-again': el => { const c = (S.clones || []).find(x => x.id === el.dataset.id); if (c) askClone({ url: c.url, parent: c.parent }) },
   'project-hatch': el => { const p = projById(el.dataset.id); if (p) openHatch({ workspace: p.path }) },

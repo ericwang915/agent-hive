@@ -2,8 +2,8 @@
 // Newline-delimited JSON-RPC.
 'use strict'
 const http = require('http')
-const { TOOLS, KEEPER_WIKI } = require('./beetools'), web = require('./browsertools')
-const { HIVE_PORT, HIVE_TOKEN, HIVE_AGENT, HIVE_BROWSER, HIVE_KEEPER } = process.env
+const { TOOLS, PLAIN_TOOLS, KEEPER_WIKI, COURT } = require('./beetools'), web = require('./browsertools')
+const { HIVE_PORT, HIVE_TOKEN, HIVE_AGENT, HIVE_BROWSER, HIVE_STAFF } = process.env
 
 const send = o => process.stdout.write(JSON.stringify(o) + '\n')
 const deny = message => ({ behavior: 'deny', message })
@@ -39,7 +39,7 @@ async function handle(msg) {
   const { id, method, params = {} } = msg
   if (method === 'initialize')
     return send({ jsonrpc: '2.0', id, result: { protocolVersion: params.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'hive', version: '1.0.0' } } })
-  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: [TOOL, ...TOOLS.map(t => (HIVE_KEEPER && t.name === 'wiki' ? KEEPER_WIKI : t)), ...(HIVE_BROWSER ? web.TOOLS : [])] } })
+  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: [TOOL, ...(COURT[HIVE_STAFF] ? [...TOOLS.filter(t => t.name !== 'wiki'), COURT[HIVE_STAFF]] : HIVE_STAFF === 'plain' ? PLAIN_TOOLS : TOOLS.map(t => (HIVE_STAFF === 'keeper' && t.name === 'wiki' ? KEEPER_WIKI : t))), ...(HIVE_BROWSER ? web.TOOLS : [])] } })
   if (method === 'tools/call') {
     if (params.name !== 'approve') {
       const got = await ask({ agent: HIVE_AGENT, tool: params.name, args: params.arguments || {} }, '/bee'), bad = got && (got.error || got.behavior === 'deny' && got.message)

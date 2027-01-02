@@ -3,7 +3,7 @@
 
 let WK = { wikis: [], now: null, takes: [], sense: {} }          // what keeper.js says there is
 const wk = { id: '', page: '', src: '', at: null, edit: null, q: '', found: null, draft: '' }          // what the page shows
-const everyBee = () => [...S.agents, ...(S.keeper ? [S.keeper] : [])]
+const everyBee = () => [...S.agents, ...S.court, ...S.hosts]
 const wikiById = id => WK.wikis.find(w => w.id === id)
 const wikiFor = (w, a) => !w.scope || w.scope.bees.includes(a.id) || !!(projOf(a) && w.scope.projects.includes(projOf(a).id))
 const wikiBees = w => S.agents.filter(a => wikiFor(w, a))
@@ -194,17 +194,6 @@ async function wikiRules(w) {
   <div class="dlg-foot"><span class="grow"></span><button type="button" class="btn" data-act="wk-shut">Cancel</button><button type="button" class="btn primary" data-act="wk-rules-save" data-id="${esc(w.id)}">Save</button></div>`
   d.showModal(); $('#wk-rules').focus()
 }
-// The Librarian's own page says what it is for, without what only a bee of the user's has
-const keeperHome = a => {
-  const waits = waitsOf(a).filter(c => c.id !== chatId && c.id !== splitId), line = keeperLine()
-  return (waits.length ? sec('Needs you', waits.map(askCard).join('')) : '') + soulHtml(a) + (line ? sec('In progress', prow(WK.now ? '<span class="spin"></span>' : ICON.clock, esc(line), '', 'data-act="view" data-view="wiki"')) : '') + beeWiki(a)
-}
-const keeperMenu = (e, a) => showCtx(e, [
-  { label: 'New chat', icon: ICON.plus, run: () => newChat(a.id) }, { label: 'Open the wikis', icon: ICON.book, run: () => show('wiki') }, { label: 'Open in its own window', icon: ICON.window, run: () => call('openWindow', a.id) }, '-',
-  { label: 'Rename…', icon: ICON.edit, run: async () => { const n = await askText('Rename the Librarian', a.name, 24); if (n && n !== a.name) call('beeRename', a.id, n) } }, { label: 'Change look…', icon: ICON.smile, run: () => changeLook(a.id) },
-  { label: a.mute ? 'Unmute notifications' : 'Mute notifications', icon: a.mute ? ICON.bell : ICON.mute, run: () => call('mute', a.id, !a.mute) },
-])
-
 // ───────── What the buttons do ─────────
 async function wikiFiles(list) {
   const id = wk.id, bad = []

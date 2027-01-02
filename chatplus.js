@@ -7,13 +7,23 @@ const undone = new Set()                                  // what was taken back
 const memKey = e => `${e.key} ${e.oid}`
 function memoryEntry(e) {
   if (e.op === 'undo') { undone.add(memKey(e)); for (const box of [tl, $('#tl')]) for (const n of box.querySelectorAll('.memline')) if (n.dataset.k === memKey(e)) n.classList.add('off'); return null }
-  const n = el('memline' + (undone.has(memKey(e)) ? ' off' : ''), `${ICON.brain}<span class="grow ell"><b>${e.op === 'drop' ? 'Forgot' : 'Remembered'}</b> ${e.key === 'hive' ? '<span class="mk">shared</span> ' : ''}${esc(e.text)}</span><button class="lnk" data-undo="1">Undo</button>`)
+  const n = el('memline' + (undone.has(memKey(e)) ? ' off' : ''), `${ICON.brain}<span class="grow ell"><b>${e.op === 'drop' ? 'Forgot' : 'Remembered'}</b> ${e.key === 'hive' ? '<span class="mk">shared</span> ' : e.key !== beeId1() && find1(e.key) ? `<span class="mk">${esc(find1(e.key).name)}</span> ` : ''}${esc(e.text)}</span><button class="lnk" data-undo="1">Undo</button>`)
   n.dataset.k = memKey(e); n.dataset.key = e.key; n.dataset.oid = e.oid; n.dataset.op = e.op
   return n
 }
+// What Gardener did to a skill. One that is there opens from here
+const skillEntry = e => el('memline', `${ICON.sprout}<span class="grow ell"><b>${{ write: 'Wrote', change: 'Changed', give: 'Gave', remove: 'Removed' }[e.op]}</b> <span class="mk">${esc(e.name)}</span> ${e.op === 'remove' ? '' : `${esc(e.to)}: `}${esc(e.text)}</span>${e.op === 'remove' || !EMBED ? '' : `<button class="lnk" data-skill="${esc(e.name)}">Open</button>`}`)
+// In a project, without a bee: where it works, and what it knows
+function emptyTalk() {
+  const sp = A.space && (S.spaces || []).find(x => x.id === A.space)
+  tl.innerHTML = `<div id="empty"><div class="face">${beeFace(A, 46)}</div><b class="round">New chat in ${esc(A.name)}</b><div class="say">${sp ? `Works in the workspace ${esc(sp.name)}.` : 'Works in the project\'s own folder.'} It knows the notes and skills of the project, and keeps no memory of its own.</div></div>`
+  drawMarks()
+}
 function emptyChat() {
-  const bee = find1(beeId1()) || A, about = bee.keeper ? 'Ask what the wikis know, hand over a link or a text to keep, or say what is wrong on a page.' : String(bee.soul || '').split('\n').map(l => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) || `Ask ${A.name} anything. It remembers what matters across its chats.`
-  tl.innerHTML = `<div id="empty" style="--c:${esc(A.color)}"><div class="face">${beeFace(A, 46, 'happy', 'idle')}</div><b class="round">${A.bee ? `Start a chat with ${esc(A.name)}` : esc(A.name)}</b><div>${esc(about)}</div></div>`
+  if (A.plain) return emptyTalk()
+  const bee = find1(beeId1()) || A, court = bee.staff && COURT[bee.staff], about = court ? court.what(bee.name) : String(bee.soul || '').split('\n').map(l => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) || `Ask ${A.name} anything. It remembers what matters across its chats.`
+  tl.innerHTML = `<div id="empty" style="--c:${esc(A.color)}"><div class="face">${beeFace(A, 46, 'happy', 'idle')}</div><b class="round">${A.bee ? `Start a chat with ${esc(A.name)}` : esc(A.name)}</b><div class="say">${esc(about)}</div>${court ? courtCan(bee.staff) + `<div class="try">${court.ask.map(t => `<button data-try="${esc(t)}">${esc(t.trim())}</button>`).join('')}</div>` : ''}</div>`
+  for (const b of tl.querySelectorAll('[data-try]')) b.onclick = () => suggest(b.dataset.try)
   drawMarks()
 }
 async function reloadLog() {
@@ -152,6 +162,8 @@ $('#steps').addEventListener('click', e => {
 })
 
 // ───────── Going back, forking ─────────
+// Words to begin with
+const suggest = text => putText(withHint(input.value, text))
 function putText(text, front) { input.value = front && input.value ? text + input.value : text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus() }
 const FILE_ST = { A: 'would go', M: 'goes back', D: 'comes back' }
 async function goBack(t) {
@@ -188,6 +200,7 @@ $('#pane-chat').addEventListener('click', async e => {
   if (wiki) { e.preventDefault(); const [, id, p] = wiki.getAttribute('href').split('/').map(decodeURIComponent); return void call('wikiGo', id, p) }
   const u = e.target.closest('[data-ua]'), m = e.target.closest('[data-undo]'), o = e.target.closest('[data-open]')
   if (o) return openChat(o.dataset.open)
+  const sk = e.target.closest('[data-skill]'); if (sk) return parent.postMessage({ hive: 'skill', name: sk.dataset.skill }, '*')
   if (m) { const n = m.closest('.memline'); return void call('memUndo', ID, n.dataset.key, n.dataset.oid, n.dataset.op) }
   if (!u) return
   const step = u.closest('.step'), t = +step.dataset.t

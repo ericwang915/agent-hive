@@ -99,6 +99,7 @@ let chatSeen = saved('chat-seen', {}), sqFold = saved('sq-fold', {}), beeFold = 
 const olderOpen = new Set()          // bees whose quiet chats are unfolded
 const saveChats = () => { keep('chat-seen', chatSeen); keep('sq-fold', sqFold); keep('bee-shut', beeFold); keep('dir-fold', dirFold) }
 const lastAt = a => Math.max(...allOf(a).filter(c => c.kind !== 'look').map(chatAt))
+const saidIn = c => !!((c.tail || []).length || c.lastRunAt)          // whether there is anything in a chat yet
 const agoShort = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : s < 604800 ? Math.floor(s / 86400) + 'd' : `${new Date(t).getMonth() + 1}/${new Date(t).getDate()}` }
 // One line under the name: what it waits for, what it is doing, else the newest thing said in any of its chats, else its job
 const lastSaid = c => { const t = (c.tail || []).filter(Boolean); return String((c.status === 'running' ? t : t.filter(l => l[0] !== '●')).pop() || '').replace(/^[●>]\s*/, '') }
@@ -115,7 +116,7 @@ function chatLine(a) {
   const said = lastSaid(list.filter(c => lastSaid(c) && !(a.keeper && c.kind === 'ask')).sort((x, y) => chatAt(y) - chatAt(x))[0] || a)
   return ['', said || (scheduled(a) ? schedText(a.schedule) : String(a.soul || '').split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#')) || 'Nothing said yet')]
 }
-const chatFresh = c => c.status !== 'running' && c.lastEndAt && c.lastEndAt > (chatSeen[c.id] || 0) && (c.ctx || {}).why !== 'chat' && !c.quiet && c.kind !== 'look' && c.kind !== 'ask'          // what a bee answers another one is between them
+const chatFresh = c => c.status !== 'running' && c.lastEndAt && c.lastEndAt > (chatSeen[c.id] || 0) && (c.ctx || {}).why !== 'chat' && !c.quiet && c.kind !== 'look' && c.kind !== 'ask' && c.kind !== 'room'          // what a bee answers another one is between them
 // Inside a squad a resting bee shows its part in the relay
 function chatRole(a) {
   const ups = upNames(a)
@@ -130,19 +131,20 @@ const chevron = (act, id, open, what) => `<button class="car${open ? ' open' : '
 const listRow = o => `<div class="rowb${o.on ? ' on' : ''}${o.fresh ? ' fresh' : ''}${o.dim ? ' dim' : ''}" role="button" tabindex="0" draggable="${!o.still}" ${o.attrs}>${o.pic}<span class="tx"><span class="l1"><b class="ell">${esc(o.name)}</b>${o.need || (o.at ? `<span class="ago">${agoShort(o.at)}</span>` : '')}</span><span class="l2"><span class="ell">${esc(o.line)}</span>${o.ideas ? `<span class="ideas" title="${plural(o.ideas, 'idea')}">${ICON.bulb}${o.ideas}</span>` : ''}</span></span>${o.car || ''}</div>`
 const pic = (a, mark, size = 32) => `<span class="pic" style="--c:${esc(a.color)};width:${size}px;height:${size}px">${beeFace(a, Math.round(size * .82), a.status === 'error' ? 'sad' : ['sleeping', 'paused'].includes(a.status) ? 'sleep' : 'happy', mark === 'run' ? 'running' : a.status)}${MARK[mark] || ''}</span>`
 
+// One of a bee's other chats. Its Home Chat has no row: that is what a click on the bee opens
 function kidRow(c, here) {
-  const st = agentDot(c), icon = !c.bee ? ICON.house : c.kind === 'auto' ? ICON.calendar : c.kind === 'ask' || c.kind === 'job' ? ICON.link : c.space ? ICON.branch : c.engine !== (beeOfChat(c) || c).engine ? engineIcon(eng(c.engine), 13) : ICON.chat
+  const st = agentDot(c), icon = c.plain ? engineIcon(eng(c.engine), 14) : c.kind === 'auto' ? ICON.calendar : c.kind === 'room' ? ICON.users : c.kind === 'ask' || c.kind === 'job' ? ICON.link : c.space ? ICON.branch : c.engine !== (beeOfChat(c) || c).engine ? engineIcon(eng(c.engine), 13) : ICON.chat
   return `<button class="kid${here && chatId === c.id ? ' on' : ''}${chatFresh(c) ? ' fresh' : ''}" data-act="chat" data-id="${c.id}" data-chat="${c.id}" title="${esc(chatName(c))}"><span class="ki">${icon}${st ? `<i class="${st}"></i>` : ''}</span><span class="grow ell">${esc(chatName(c))}</span>${chatAt(c) ? `<span class="ago">${agoShort(chatAt(c))}</span>` : ''}<span class="mo" data-act="chat-more" data-id="${c.id}" title="More">${ICON.more}</span></button>`
 }
 function chatRow(a, sub) {
   let [k, text] = chatLine(a)
   if (sub && !k) text = chatRole(a)
-  if (a.keeper && !k) { const at = keeperLine(); if (at) [k, text] = [WK.now ? 'run' : '', at]; else if (text === 'Nothing said yet' || String(a.soul || '').startsWith(text)) text = 'Looks after the wikis' }
-  const mine = chatsOf(a).filter(c => c.kind !== 'look' && !(a.keeper && c.kind === 'ask' && !chatWaits(c) && c.id !== chatId))          // what other bees ask the Librarian stays out of the way
+  if (a.staff && !k) { text = courtNow(a) || COURT[a.staff].job; if (courtBusy(a)) k = 'run' }
+  const mine = chatsOf(a).filter(c => c.kind !== 'look' && !((c.kind === 'room' || (a.keeper && c.kind === 'ask')) && !chatWaits(c) && c.id !== chatId && !beeTabs.includes(c.id)))          // what it says in a group is in the group, and what other bees ask the Librarian stays out of the way
   const { rows, older } = chatRows(mine, [...beeTabs, chatId, ...mine.filter(chatFresh).map(c => c.id)])
-  const here = onPage('bee') && beeId === a.id && beeFrom !== 'project', open = !beeFold[a.id] && !(a.keeper && !mine.length), need = waitsOf(a).length, ideas = ideasOf(a.id).length
-  const kids = open ? `<div class="kids">${kidRow(a, here)}${rows.map(c => kidRow(c, here)).join('')}${older.length ? `<button class="kid more" data-act="older" data-id="${a.id}">${olderOpen.has(a.id) ? 'Show less' : `Show ${older.length} older`}</button>${olderOpen.has(a.id) ? older.slice(0, 40).map(c => kidRow(c, here)).join('') : ''}` : ''}</div>` : ''
-  return listRow({ still: a.keeper, attrs: `data-act="bee-open" data-id="${a.id}" data-bee="${a.id}"${sub || a.keeper ? '' : ` data-key="b:${a.id}"`} title="${esc(a.name)} · ${esc(STATUS[statusOf(a)] || a.status)}"`, on: here && !open, fresh: allOf(a).some(chatFresh), dim: a.status === 'paused', pic: pic(a, k), name: a.name, line: text, need: needPill(need), at: lastAt(a), ideas, car: a.keeper && !mine.length ? '' : chevron('bee-fold', a.id, open, 'its chats') }) + kids
+  const here = onPage('bee') && beeId === a.id && beeFrom !== 'project', open = mine.length > 0 && !beeFold[a.id], need = waitsOf(a).length, ideas = ideasOf(a.id).length
+  const kids = open ? `<div class="kids">${rows.map(c => kidRow(c, here)).join('')}${older.length ? `<button class="kid more" data-act="older" data-id="${a.id}">${olderOpen.has(a.id) ? 'Show less' : `Show ${older.length} older`}</button>${olderOpen.has(a.id) ? older.slice(0, 40).map(c => kidRow(c, here)).join('') : ''}` : ''}</div>` : ''
+  return listRow({ still: !!a.staff, attrs: `data-act="bee-open" data-id="${a.id}" data-bee="${a.id}"${sub || a.staff ? '' : ` data-key="b:${a.id}"`} title="${esc(a.name)} · ${esc(STATUS[statusOf(a)] || a.status)}"`, on: here && !(open && rows.some(c => c.id === chatId)), fresh: allOf(a).some(chatFresh), dim: a.status === 'paused', pic: pic(a, k), name: a.name, line: text, need: needPill(need), at: a.staff && !allOf(a).some(saidIn) ? 0 : lastAt(a), ideas, car: mine.length ? chevron('bee-fold', a.id, open, 'its chats') : '' }) + kids
 }
 // The faces of several bees in the room of one picture, two by two
 const faces = list => `<span class="pic many n${Math.min(list.length, 4)}">${list.slice(0, 4).map(a => beeFace(a, 14)).join('')}</span>`
@@ -153,10 +155,11 @@ function squadRow(lead) {
 }
 function roomRow(r) {
   if (R.renaming === r.id) return `<div class="rowb on" data-room="${r.id}">${roomPic(r)}<input type="text" class="rename grow" id="room-rename" maxlength="30" spellcheck="false" value="${esc(r.name)}"></div>`
-  return listRow({ attrs: `data-act="room-open" data-id="${r.id}" data-room="${r.id}" data-key="r:${r.id}"`, on: R.open && R.cur === r.id, fresh: R.unread[r.id] > 0, pic: roomPic(r), name: r.name, line: r.last || [r.queen && 'Queen', ...roomBees(r).map(a => a.name)].filter(Boolean).join(', ') || 'No bees in it yet', need: needPill(r.asks.length), at: r.lastAt || r.createdAt })
+  return listRow({ attrs: `data-act="room-open" data-id="${r.id}" data-room="${r.id}" data-key="r:${r.id}"`, on: R.open && R.cur === r.id, fresh: R.unread[r.id] > 0, pic: roomPic(r), name: r.name, line: r.last || [r.queen && 'Queen', ...roomBees(r).map(a => a.name)].filter(Boolean).join(', ') || 'No bees in it yet', need: needPill(roomWaits(r)), at: r.lastAt || r.createdAt })
 }
+const roomWaits = r => r.asks.length + seatsHere(r).filter(chatWaits).length          // what a group waits for the user with
 const roomBusyNow = r => r.status === 'running' || r.pending.length || roomBusy(r).length
-const roomPic = (r, still) => { const b = roomBees(r), own = queens(r), mark = still ? '' : r.asks.length ? MARK.ask : roomBusyNow(r) ? MARK.run : '', all = [...(r.queen ? [queenSvg(14)] : []), ...b.map(a => beeFace(a, 14))]
+const roomPic = (r, still) => { const b = roomBees(r), own = queens(r), mark = still ? '' : roomWaits(r) ? MARK.ask : roomBusyNow(r) ? MARK.run : '', all = [...(r.queen ? [queenSvg(14)] : []), ...b.map(a => beeFace(a, 14))]
   if (own || all.length < 2) return `<span class="pic" style="--c:${r.queen ? '#F6C86B' : b[0] ? esc(b[0].color) : '#8c959f'}">${r.queen ? queenSvg(27) : b[0] ? beeFace(b[0], 26) : ICON.users}${mark}</span>`
   return `<span class="pic many n${Math.min(all.length, 4)}">${all.slice(0, 4).join('')}${mark}</span>` }
 
@@ -178,17 +181,18 @@ function sideItems() {
 // The groups have a list of their own below the bees; they keep the same order and pins, but go into no folder
 function roomItems() {
   const out = []
-  for (const r of R.rooms.filter(r => !queens(r))) out.push({ key: 'r:' + r.id, name: r.name, t: r.lastAt || r.createdAt || 0, hot: r.asks.length > 0 || roomBusyNow(r), room: r, need: r.asks.length, fresh: R.unread[r.id] > 0 })
+  for (const r of R.rooms.filter(r => !queens(r))) out.push({ key: 'r:' + r.id, name: r.name, t: r.lastAt || r.createdAt || 0, hot: roomWaits(r) > 0 || roomBusyNow(r), room: r, need: roomWaits(r), fresh: R.unread[r.id] > 0 })
   return out
 }
-// Queen has a section of her own on top, also before anybody has talked to her: she leads every bee, so she is not one row among them
+// The Court, in a section of its own on top: Queen, who leads every bee, also before anybody has talked to her, and those who look after the memories, the skills and the wikis.
+// Under each name stands what they are for, not what was said last: that is for them to be found by
 const queens = r => !!(r.main && r.queen), queenRoom = () => R.rooms.find(queens)
 function renderQueen() {
   const r = queenRoom(), run = r && roomBusyNow(r), busy = r ? [...new Set([...r.pending.map(p => p.name), ...roomBusy(r).map(a => a.name)])] : []
-  const line = !r ? '' : r.asks.length ? 'Has something for you to decide' : r.status === 'running' ? 'Thinking…' : busy.length ? `Waiting for ${busy.join(', ')}` : r.last
-  sideHead('queen', 'Queen', r ? `<button class="ib hov" data-act="queen-more" title="More">${ICON.more}</button>` : '')
+  const line = !r ? '' : roomWaits(r) ? 'Has something for you to decide' : r.status === 'running' ? 'Thinking…' : busy.length ? `Waiting for ${busy.join(', ')}` : ''
+  sideHead('queen', 'Court', r ? `<button class="ib hov" data-act="queen-more" title="Queen\'s settings">${ICON.more}</button>` : '')
   setHtml($('#side-queen'), listRow({ still: true, attrs: `data-act="queen-room"${r ? ` data-room="${r.id}"` : ''} title="Queen leads every bee: tell her what you want, and she hands out the work"`, on: !!r && R.open && R.cur === r.id, fresh: !!r && R.unread[r.id] > 0,
-    pic: `<span class="pic" style="--c:#F6C86B">${queenSvg(27, 'happy', run ? 'running' : '')}${r && r.asks.length ? MARK.ask : run ? MARK.run : ''}</span>`, name: 'Queen', line: line || 'Say what you want, she hands out the work', need: needPill(r ? r.asks.length : 0), at: r && r.last ? r.lastAt : 0 }) + (S.keeper ? chatRow(S.keeper) : ''))
+    pic: `<span class="pic" style="--c:#F6C86B">${queenSvg(27, 'happy', run ? 'running' : '')}${r && roomWaits(r) ? MARK.ask : run ? MARK.run : ''}</span>`, name: 'Queen', line: line || COURT.queen.job, need: needPill(r ? roomWaits(r) : 0), at: r && r.last ? r.lastAt : 0 }) + S.court.map(a => chatRow(a)).join(''))
 }
 let shownNow = { pinned: [], list: [] }, shownRooms = shownNow
 const shownFor = key => (key.startsWith('r:') ? shownRooms : shownNow)
@@ -328,14 +332,16 @@ function spaceRow(x) {
 function renderProjects() {
   if (projRen && $('#proj-rename')) return
   loadBranches()
-  const list = [...(S.projects || [])].map(p => { const bees = beesIn(p); return { p, bees, at: Math.max(p.addedAt || 0, ...bees.map(lastAt), ...spacesOf(p).flatMap(spaceChats).map(chatAt)) } }).sort((x, y) => y.at - x.at || x.p.name.localeCompare(y.p.name))
+  const list = [...(S.projects || [])].map(p => { const bees = beesIn(p); return { p, bees, at: Math.max(p.addedAt || 0, ...bees.map(lastAt), ...talksOf(p).map(chatAt), ...spacesOf(p).flatMap(spaceChats).map(chatAt)) } }).sort((x, y) => y.at - x.at || x.p.name.localeCompare(y.p.name))
   // one that is being cloned stands on top until it is here
   const coming = (S.clones || []).map(c => `<div class="pj-g cl"><div class="pjr" title="${esc(tilde(c.dir, S.home))}">${c.err ? ICON.cloudDown : '<span class="spin"></span>'}<b class="ell grow">${esc(c.name)}</b>${c.err ? `<button class="lnk" data-act="clone-again" data-id="${c.id}">Try again</button>` : `<span class="v">${esc(c.step)}${c.pct ? ` ${c.pct}%` : ''}</span>`}<button class="ib sm" data-act="clone-drop" data-id="${c.id}" title="${c.err ? 'Take it off the list' : 'Stop'}">${ICON.x}</button></div>${c.err ? `<div class="cl-e">${esc(c.err)}</div>` : ''}</div>`).join('')
   setHtml($('#side-projects'), (list.length ? coming : '') + list.map(({ p, bees }) => {
     if (projRen === p.id) return `<div class="pjr on">${projTile(p, 16)}<input type="text" class="rename grow" id="proj-rename" maxlength="40" spellcheck="false" value="${esc(p.name)}"></div>`
-    const here = onPage('bee') && bees.some(b => b.id === beeId) && !(chatById(chatId) || {}).space, sorted = [...bees].sort((x, y) => lastAt(y) - lastAt(x)), shut = projFold[p.id], homes = bees.flatMap(b => allOf(b).filter(c => !c.space))
-    return `<div class="pj-g"><div class="pjr${onPage('project') && projId === p.id ? ' on' : ''}" data-project="${p.id}"><button class="go" data-act="project-page" data-id="${p.id}" title="${esc(tilde(p.path, S.home))}">${projTile(p, 16)}<span class="ell">${esc(p.name)}</span></button><span class="tools"><button class="ib sm" data-act="proj-fold" data-id="${p.id}" title="${shut ? 'Show' : 'Hide'} its folders">${shut ? ICON.caretR : ICON.caret}</button><button class="ib sm" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="ib sm" data-act="project-add" data-id="${p.id}" title="New workspace, or a bee here">${ICON.plus}</button></span></div>
-      ${shut ? '' : wsCard({ attrs: `data-project="${p.id}" data-act="project" data-id="${p.id}" title="The project's own folder"`, on: here, fresh: homes.some(chatFresh), name: 'Main folder', house: true, sub: BR[p.id] || (bees.length ? sorted.slice(0, 3).map(b => b.name).join(', ') : 'No bees in it yet'), bees: sorted.slice(0, 4).map(b => agentChip(b)).join(''), need: needPill(homes.filter(chatWaits).length), run: homes.some(c => c.status === 'running'), at: bees.length && lastAt(sorted[0]) }) + spacesOf(p).map(spaceRow).join('')}</div>`
+    const talks = talksOf(p), { rows, older } = chatRows(talks, [...beeTabs, chatId, ...talks.filter(chatFresh).map(c => c.id)]), h = (hostOf(p) || {}).id, mine = onPage('bee')
+    const here = mine && bees.some(b => b.id === beeId) && !(chatById(chatId) || {}).space, sorted = [...bees].sort((x, y) => lastAt(y) - lastAt(x)), shut = projFold[p.id], homes = bees.flatMap(b => allOf(b).filter(c => !c.space))
+    return `<div class="pj-g"><div class="pjr${onPage('project') && projId === p.id ? ' on' : ''}" data-project="${p.id}"><button class="go" data-act="project-page" data-id="${p.id}" title="${esc(tilde(p.path, S.home))}">${projTile(p, 16)}<span class="ell">${esc(p.name)}</span></button><span class="tools"><button class="ib sm" data-act="proj-fold" data-id="${p.id}" title="${shut ? 'Show' : 'Hide'} its folders">${shut ? ICON.caretR : ICON.caret}</button><button class="ib sm" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="ib sm" data-act="project-add" data-id="${p.id}" title="New chat, workspace or bee here">${ICON.plus}</button></span></div>
+      ${shut ? '' : wsCard({ attrs: `data-project="${p.id}" data-act="project" data-id="${p.id}" title="Chat in the project's own folder"`, on: here, fresh: homes.some(chatFresh), name: 'Main folder', house: true, sub: BR[p.id] || (bees.length ? sorted.slice(0, 3).map(b => b.name).join(', ') : talks.length ? '' : 'No chats yet'), bees: sorted.slice(0, 4).map(b => agentChip(b)).join(''), need: needPill(homes.filter(chatWaits).length), run: homes.some(c => c.status === 'running'), at: bees.length && lastAt(sorted[0]) })
+        + (talks.length ? `<div class="kids">${rows.map(c => kidRow(c, mine)).join('')}${older.length ? `<button class="kid more" data-act="older" data-id="${h}">${olderOpen.has(h) ? 'Show less' : `Show ${older.length} older`}</button>${olderOpen.has(h) ? older.slice(0, 40).map(c => kidRow(c, mine)).join('') : ''}` : ''}</div>` : '') + spacesOf(p).map(spaceRow).join('')}</div>`
   }).join('') || coming || `<button class="add-in" data-act="project-new">${ICON.plus}Add a project</button>`)
 }
 document.addEventListener('focusout', async e => {
@@ -377,7 +383,7 @@ const SIDE_ACT = {
     const by = (k, label) => ({ label, icon: S.side.sort === k ? ICON.check : '', run: () => saveSide({ ...S.side, sort: k, order: k === 'manual' && !S.side.order.length ? [...shownNow.list, ...shownRooms.list].map(x => x.key) : S.side.order }) }), all = shut => { for (const a of S.agents) beeFold[a.id] = shut; saveChats(); renderChats() }
     showCtx(under(el), [{ head: 'Sort by' }, by('recent', 'Needs you, then recent'), by('name', 'Name'), by('manual', 'My own order'), '-', { label: 'Fold every bee', run: () => all(true) }, { label: 'Unfold every bee', run: () => all(false) }])
   },
-  'bee-open': el => { beeFrom = ''; openLast(el.dataset.id) },
+  'bee-open': el => { beeFrom = ''; openBee(el.dataset.id) },
   'bee-fold': el => { beeFold[el.dataset.id] = el.dataset.open === '1'; saveChats(); renderChats() },
   'sq-fold': el => { sqFold[el.dataset.id] = el.dataset.open === '1'; saveChats(); renderChats() },
   'dir-fold': el => { dirFold[el.dataset.id] = !dirFold[el.dataset.id]; saveChats(); renderChats() },

@@ -21,7 +21,7 @@ function renderActivity() {
   for (const f of list.slice(0, 150)) {
     const d = dayLabel(f.t), c = f.chat && chatById(f.chat)
     if (d !== day) { day = d; rows += `<div class="out-day">${d}</div>` }
-    const b = byId(f.id), text = f.kind === 'error' ? gentle(f.text) : f.text
+    const b = byId(f.id) || courtBee(f.id), text = f.kind === 'error' ? gentle(f.text) : f.text
     rows += `<div class="act-row k-${esc(f.kind)}${f.read || !f.n ? '' : ' new'}"><button class="main" data-act="feed-open" data-n="${esc(f.n || '')}" data-id="${esc(f.id)}"${f.kind === 'error' ? ` title="${esc(f.text)}"` : ''}><span class="face">${b ? beeFace(b, 30, f.kind === 'error' ? 'sad' : 'happy') : `<span class="dot" style="background:${esc(f.color || '#ccc')}"></span>`}<i>${ICON[KIND[f.kind]] || ICON.hive}</i></span><span class="tx"><span class="hd"><b>${esc(f.name)}</b>${f.chat ? `<span class="ell">${esc((c && chatName(c)) || f.title || 'Chat')}</span>` : ''}</span><span class="bd">${esc(text)}</span></span><span class="ago">${hm(f.t)}</span></button>${f.n ? `<button class="mark" data-act="feed-mark" data-n="${esc(f.n)}" data-on="${f.read ? '' : 1}" title="${f.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button>` : ''}</div>`
   }
   setHtml(el, `<div class="page-head"><div class="grow"><h1 class="round">Activity</h1><div class="sub">${needYou() ? `${plural(needYou(), 'chat')} waiting for you` : un.length ? `${un.length} unread` : 'All read'}</div></div>
@@ -36,8 +36,9 @@ function openFeed(el) {
   if (id === 'hive') show('settings')
   else if (id.startsWith('room:')) openRoom(id.slice(5), true)
   else if (night) show(night.view)
-  else if (S.keeper && id === S.keeper.id && !f.chat) show('wiki')
-  else if (f.kind === 'idea' && byId(id)) { beeTab = 'home'; openBee(id) }
+  else if (S.keeper && id === S.keeper.id && !f.chat && f.kind !== 'approve') show('wiki')
+  else if (f.kind === 'idea' && byId(id)) { beeTab = 'home'; tabWas = ''; openBee(id) }
+  else if (f.chat && (chatById(f.chat) || {}).kind === 'room') openRoom(chatById(f.chat).room, true)
   else if (f.chat && chatById(f.chat)) openBee(f.chat)
   else if (byId(id)) openBee(id)
   else toast('No longer exists')
@@ -222,15 +223,14 @@ async function openSpace(o) {
     g = await call('projectRefs', p.id)
   }
   if (!g) return
-  const bees = beesIn(p).sort((x, y) => lastAt(y) - lastAt(x)), bee = o.bee || (bees[0] || S.agents[0] || {}).id
-  if (!bee) return toast('Make a bee first')
+  const bees = beesIn(p).sort((x, y) => lastAt(y) - lastAt(x)), bee = o.bee || (bees[0] || {}).id || ''
   const pr = o.link && o.link.kind === 'pr', at = { base: g.now || '', have: '' }
   let have = false, gone = false
   const wait = popup(`<h3 class="round">New workspace in ${esc(p.name)}</h3><p class="dim">${pr ? `The code of pull request #${o.link.number}` : 'A branch in a folder of its own'}, so nothing gets in the way of the main folder.${p.setup ? ` Runs <code>${esc(p.setup)}</code> first.` : ''}</p>
     ${pr ? '' : `<div class="seg wide" id="sp-kind"><button type="button" data-k="">New branch</button><button type="button" data-k="have">Existing branch</button></div>
     <div class="fld"><span class="lab" id="sp-l"></span><div class="bsel" id="sp-b"></div><div class="hint" id="sp-h"></div></div>`}
     <label>What it is about <span class="opt" id="sp-o">optional</span><input type="text" name="name" maxlength="60" spellcheck="false" value="${esc(o.name || '')}"></label>
-    <div class="cols">${pr ? '' : '<label id="sp-n">Name of the branch<input type="text" name="branch" maxlength="100" class="mono" spellcheck="false"></label>'}<label>Bee<select name="bee">${beeOptions(bee)}</select></label></div>
+    <div class="cols">${pr ? '' : '<label id="sp-n">Name of the branch<input type="text" name="branch" maxlength="100" class="mono" spellcheck="false"></label>'}<label>Who works in it<select name="bee">${beeOptions(bee, 'No bee, just a chat')}</select></label></div>
     <label>First message <span class="opt">optional</span><textarea name="first" rows="3" spellcheck="false" placeholder="What should it do?">${esc(o.first || '')}</textarea></label>
     <div class="acts"><button class="btn" data-v="">Cancel</button><span class="grow"></span><button class="btn primary" data-v="ok" id="sp-ok">Create</button></div>`, d => {
     const $d = s => d.querySelector(s), name = $d('[name=name]'), slug = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50)
@@ -274,14 +274,14 @@ async function askClone(o = {}) {
   if (!r || !r.url.trim()) return
   keep('clone-to', to)
   const made = await call('projectClone', r.url, to)
-  if (made && made.project) { toast('It was here already'); openProject(made.project) }
+  if (made && made.project) { toast('It was here already'); projectChat(made.project) }
   if (made && made.id) cloneMine = made.id
 }
 let cloneMine = ''          // the one asked for last opens when it is here, unless the user is in the middle of something else
 function cloned(x) {
   const p = projById(x.project)
   if (!p) return
-  if (x.id === cloneMine && view !== 'bee' && !$('dialog[open]')) return openProject(p.id)
+  if (x.id === cloneMine && view !== 'bee' && !$('dialog[open]')) return projectChat(p.id)
   toast(`${p.name} is here`)
 }
 async function openSetup(id) {

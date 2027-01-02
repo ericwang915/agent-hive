@@ -28,8 +28,12 @@ const BEE_IS = 'You are running as a "bee" inside Agent Hive, a desktop app that
 const BEE_SYS = BEE_IS + '; your tools cannot see or reach them. To pass something to another bee, write @Name followed by exactly what you need from it, on a line of its own in your reply: Agent Hive delivers it when the two of you share a group. Schedules are set in the Agent Hive app.'
 // The same for a bee that has the app's own tools
 const BEE_TOOLS_SYS = BEE_IS + '. You have tools for Agent Hive itself (the "hive" server): remember and forget for your long-term memory, task for your task list, automation for work at set times, ask_user when only the user can decide, ask_bee and hand_off to reach another bee, chats for your other conversations with the user, wiki to look things up in the wikis you were given. When the user corrects you or tells you a lasting preference, call remember right then, in the same round. Use hand_off or automation only when asked to. In a group you can also write @Name followed by exactly what you need from that bee, on a line of its own: Agent Hive delivers it.'
-// The Librarian reaches the wikis through its tool alone. One that answers another bee cannot look at files either, or it could tell what that bee was not given
-const KEEPER_OFF = 'Bash,Edit,Write,NotebookEdit'
+// A chat in a project that belongs to no bee: no memory, tasks or automations of its own
+const PLAIN_IS = 'You are running inside Agent Hive, a desktop app that runs several coding agents side by side. This is a chat in a project folder. The app also has "bees": separate agents with a name and a memory of their own'
+const PLAIN_SYS = PLAIN_IS + '; your tools cannot see or reach them.'
+const PLAIN_TOOLS_SYS = PLAIN_IS + '. You have tools for Agent Hive itself (the "hive" server): ask_user when only the user can decide, ask_bee and hand_off to reach a bee, chats for the other conversations in this project, wiki to look things up in the wikis you were given, and remember for a lasting fact about the user that every agent here should know. This chat has no memory of its own: what matters for the project belongs in its files. Use hand_off only when asked to.'
+// Those who look after the hive (the Librarian, Dreamer, Gardener) reach the wikis, memories and skills through their tool alone. One that answers another bee cannot look at files either, or it could tell what that bee was not given
+const STAFF_OFF = 'Bash,Edit,Write,NotebookEdit'
 // Added for a bee that has the built-in browser
 const BROWSER_SYS = ' You also have a web browser of your own, shown to the user beside this chat: the browser_ tools of the same server. Use it to look at pages, try out what you build on localhost and do things on sites. Sign-ins, captchas and payments go to the user with browser_handoff.'
 // An MCP server's tools are named mcp__<server>__<tool>; disallowing "mcp__<server>" removes all of them from the session
@@ -51,13 +55,13 @@ const ENGINES = {
     label: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', url: 'https://code.claude.com/docs/en/setup', models: ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
     // Until Claude Code has said which it has (models.js). Exact versions, so the button says what runs; the aliases opus / sonnet / haiku / fable still work when typed
     names: { 'claude-opus-5-6': 'Opus 5.6', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-6': 'Sonnet 5.6', 'claude-haiku-5-5': 'Haiku 5.5' }, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.keeper ? [KEEPER_OFF, ...(a.from ? ['Read,Glob,Grep'] : [])] : []), ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? BEE_TOOLS_SYS + (ctx.browser ? BROWSER_SYS : '') : BEE_SYS, ...m('--model', a), ...(a.effort ? ['--effort', a.effort] : []),
+    args: (a, p, ctx = {}) => ['-p', p, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disallowedTools', [HEADLESS_OFF, ...(a.keeper || a.staff ? [STAFF_OFF, ...(a.from ? ['Read,Glob,Grep'] : [])] : []), ...(a.noMcp ? [] : a.mcpOff || []).map(mcpPrefix)].join(','), '--append-system-prompt', ctx.tools ? (a.plain ? PLAIN_TOOLS_SYS : a.staff && !a.keeper ? BEE_TOOLS_SYS.replace(', wiki to look things up in the wikis you were given', '') : BEE_TOOLS_SYS) + (ctx.browser ? BROWSER_SYS : '') : a.plain ? PLAIN_SYS : BEE_SYS, ...m('--model', a), ...(a.effort ? ['--effort', a.effort] : []),
       // ctx.mcp: the app's own server, with the bee's tools (ctx.tools) and the approval card. The card is used always for "ask"; for a bee that uses the user's Chrome at every level, since each browser action
       // waits for an OK. Such a bee cannot skip permissions outright: with full access the app allows everything but the browser itself
       ...(a.permission === 'full' && !card(a, ctx) ? ['--dangerously-skip-permissions']
         : ['--permission-mode', { plan: 'plan', auto: 'auto' }[a.permission] || 'acceptEdits',
           ...(card(a, ctx) ? ['--permission-prompt-tool', 'mcp__hive__approve'] : []),
-          ...(ctx.mcp && ctx.tools ? ['--allowedTools', [...bt.ALLOWED, ...(ctx.browser ? web.ALLOWED : [])].join(',')] : [])]),
+          ...(ctx.mcp && ctx.tools ? ['--allowedTools', [...bt.ALLOWED, ...bt.courtAllowed(a.staff), ...(ctx.browser ? web.ALLOWED : [])].join(',')] : [])]),
       ...(ctx.mcp && (ctx.tools || card(a, ctx)) ? ['--mcp-config', ctx.mcp] : []),
       // no skills: Claude Code's skills and slash commands are left out. Not for a command such as /compact, which this flag would also switch off
       ...(a.noSkills && !String(p).startsWith('/') ? ['--disable-slash-commands'] : []),
@@ -83,7 +87,7 @@ const ENGINES = {
     env: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
     args: (a, p) => ['-p', p, '-o', 'stream-json', ...m('-m', a),
       a.kind === 'look' ? '--approval-mode=plan' : a.permission === 'full' ? '--yolo' : '--approval-mode=auto_edit',
-      ...(a.sessionId ? ['--resume', 'latest'] : [])],
+      ...(a.sessionId ? ['--resume', /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(a.sessionId) ? a.sessionId : 'latest'] : [])],          // by its id: a bee has more than one conversation in the same folder
   },
   'cursor-agent': {
     // Cursor now installs its CLI as "agent"; "cursor-agent" is the older name. --trust: a headless run cannot answer the workspace-trust question
@@ -224,7 +228,7 @@ function usageOf(o) {
 
 // A saved session the CLI cannot pick up again: its record is damaged (often after a run that ended badly: stopped halfway, out of quota) or gone.
 // Every resume of it fails the same way, so the run starts a new session instead
-const BROKEN_SESSION = /no message found with message|system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified|^session "[^"]+" (does not exist|was recorded in|recorded no working directory|runs under agent preset)/im
+const BROKEN_SESSION = /no message found with message|system:?\s*content must contain at least one block|no conversation found with session id|tool_use`? ids were found without `?tool_result|unexpected `?tool_use_id`? found in `?tool_result|text content blocks must be non-empty|`?thinking`? or `?redacted_thinking`? blocks in the latest assistant message cannot be modified|invalid session identifier "|^session "[^"]+" (does not exist|was recorded in|recorded no working directory|runs under agent preset)/im
 const brokenSession = text => BROKEN_SESSION.test(String(text || ''))
 
 // Claude Code's sign-in was turned away: its login expired, was revoked or replaced, or another claude process was renewing it at that moment.
@@ -274,7 +278,7 @@ function descOf(input) {
 }
 const toolEntry = (name, input, tid) => {
   const own = /^mcp__hive__(\w+)$/.exec(name || ''), say = own && SAYS[own[1]]      // the app's own tools read as what they do
-  if (say) { const i = input || {}, desc = own[1] === 'wiki' ? [i.op, i.query || i.page || i.title || i.url || i.file, i.wiki && `in ${str(i.wiki)}`].filter(Boolean).map(str).join(' ') : str(i.text || i.question || i.task || i.name || i.op); return { role: 'tool', name: say, input, desc, tid, text: desc ? `${say}: ${desc.slice(0, 200)}` : say } }
+  if (say) { const i = input || {}, desc = own[1] === 'wiki' ? [i.op, i.query || i.page || i.title || i.url || i.file, i.wiki && `in ${str(i.wiki)}`].filter(Boolean).map(str).join(' ') : ['memory', 'skills'].includes(own[1]) ? [i.op, i.name || i.whose || i.bee, own[1] === 'memory' && (i.text || i.line)].filter(Boolean).map(str).join(' · ') : str(i.text || i.question || i.task || i.name || i.op); return { role: 'tool', name: say, input, desc, tid, text: desc ? `${say}: ${desc.slice(0, 200)}` : say } }
   const desc = descOf(input)
   return { role: 'tool', name: name || 'tool', input, desc, tid, text: `${name || 'tool'}(${desc.split('\n')[0].slice(0, 200)})` }
 }

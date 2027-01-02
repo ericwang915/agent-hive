@@ -10,7 +10,7 @@ const el = (cls, html) => { const d = document.createElement('div'); d.className
 const eng = () => S.engines.find(e => e.id === A.engine) || { id: A.engine, label: A.engine, models: [], template: null }
 const act = (name, text, opts) => call('action', ID, name, text, opts)
 const hmTime = t => hmOf(new Date(t))
-const find1 = id => S.agents.find(a => a.id === id) || (S.keeper && S.keeper.id === id ? S.keeper : null) || (S.chats || []).find(c => c.id === id)      // this page shows a bee's Home Chat, or one of its other chats
+const find1 = id => S.agents.find(a => a.id === id) || S.court.find(a => a.id === id) || S.hosts.find(a => a.id === id) || (S.chats || []).find(c => c.id === id)      // this page shows a bee's Home Chat, or one of its other chats
 const beeId1 = () => A.bee || A.id
 const baseDir = () => A.sessionCwd || A.workspace
 const isLead = () => Team.isLead(S.agents, A)
@@ -188,6 +188,7 @@ function addEntry(e, live) {
       break
     }
     case 'memory': node = memoryEntry(e); break
+    case 'skill': node = skillEntry(e); break
     case 'shell': node = shellNode(e); if (live && sent[sent.length - 1] !== '!' + e.text) sent.push('!' + e.text); break
     case 'ask': node = el('sys q-asked', `Asked you: ${esc(e.text)}`); break
     case 'answer': { const { text, files } = attsOf(e.text); node = el('step user', `${attsHtml(files)}<div class="u-box">${esc(text)}</div>`); node._text = text; break }
@@ -289,8 +290,8 @@ function updWorking() {
   let w = $('#working')
   if (on && !w) { const stick = nearBottom(); w = el('', '<span class="wee"></span><span class="wt sweep"></span>'); w.id = 'working'; w._stick = stick; $('#tl').after(w) }
   if (!on) return void (w && w.remove())
-  const you = chatWaits(A), t = you ? 'Waiting for you' : `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` · ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.lastElementChild, who = [SKIN, A.face, A.color].join()
-  if (w._who !== who) { w._who = who; w.firstElementChild.innerHTML = beeSvg(A, 'happy', 22) }
+  const you = chatWaits(A), t = you ? 'Waiting for you' : `${thinking ? 'Thinking' : 'Working'}${A.runStart ? ` · ${fmtDur(Date.now() - A.runStart)}` : '…'}`, x = w.lastElementChild, who = [SKIN, A.face, A.color, A.plain && A.engine].join()
+  if (w._who !== who) { w._who = who; w.firstElementChild.innerHTML = A.plain ? beeFace(A, 20) : beeSvg(A, 'happy', 22) }
   helpTick()
   if (x.textContent !== t) x.textContent = t
   if (w._stick) { w._stick = false; toBottom() }
@@ -336,13 +337,15 @@ pane.addEventListener('click', e => { const b = e.target.closest('.runs > .sum')
 // ───────── Header ─────────
 function renderHead() {
   document.title = `${A.name} · ${A.bee ? A.title || 'Chat' : A.task}`
-  const key = [A.color, A.face, A.status, rankOf(A.xp).i].join()
+  const key = [A.color, A.face, A.status, rankOf(A.xp).i, A.plain && A.engine].join()
   if ($('#h-bee')._k !== key) { $('#h-bee')._k = key; $('#h-bee').innerHTML = beeOf(A, 26) }
   if ($('#h-rank')) $('#h-rank').innerHTML = rankChip(A)
   $('#h-name').textContent = A.name
   $('#h-task').textContent = A.bee ? (EMBED ? '' : '· ') + (A.title || 'New chat') : EMBED ? '' : '· ' + A.task;
   const sp = A.space && (S.spaces || []).find(x => x.id === A.space), br = sp ? sp.branch : A.isolate ? A.branch : A.git && A.git.branch, where = `${ICON.folder}<span class="ell">${esc(tilde(A.workspace, S.home))}</span>${br ? ICON.branch + `<span class="ell">${esc(br)}</span>` : ''}`
   if ($('#where')._h !== where) { $('#where')._h = where; $('#where').innerHTML = where }
+  $('#where').hidden = !!A.staff          // who looks after the hive works in no folder
+  if (A.staff) input.placeholder = COURT[A.staff].hint
   $('#h-task').title = 'Browse files'
   $('#h-n').textContent = A.changes && A.changes.files ? A.changes.files : ''
   $('#h-pill').innerHTML = pill(A.status)
@@ -358,7 +361,7 @@ function moreMenu(x, y) {
     go(`Changes${n ? ` (${n})` : ''}`, 'branch', 'changes', EMBED ? '' : '⌘2'), go('Files', 'files', 'files', EMBED ? '' : '⌘3'), go('Media', 'image', 'media', EMBED ? '' : '⌘4'), { label: 'Terminal', icon: ICON.terminal, key: '⌃`', run: () => toggleTerm() }, null,
     { label: 'Continue in another chat', icon: ICON.fork, run: () => forkAt(0) }, ...(EMBED ? [{ label: 'Open in its own window', icon: ICON.window, run: () => hive.call('openWindow', A.id) }] : []), { label: 'Show the folder in Finder', icon: ICON.finder, run: () => call('reveal', ID) }, null,
     { label: 'Copy the chat as Markdown', icon: ICON.copy, run: async () => { if (await call('chatText', ID, 'copy')) toast('Copied') } }, { label: 'Save the chat as a file…', icon: ICON.down, run: async () => { const r = await call('chatText', ID); if (r && !r.no) toast('Saved') } }, null,
-     ...((find1(beeId1()) || {}).keeper ? [] : [{ label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) }]),
+     ...(A.plain || (find1(beeId1()) || {}).staff ? [] : [{ label: 'Bee settings', icon: ICON.gear, run: () => hive.call('editBee', beeId1()) }]),
     ...(A.status === 'running' ? [null, { label: 'Pause', icon: ICON.pause, run: () => act('pause') }] : []), ...(['running', 'paused', 'setup'].includes(A.status) ? [...(A.status === 'running' ? [] : [null]), { label: 'Stop', icon: ICON.stop, danger: true, run: () => act('stop') }] : []),
   ])
 }
@@ -407,7 +410,7 @@ function renderChanges() {
   for (const part of c.diff.split(/^(?=diff --git )/m)) { const mm = part.match(/^diff --git a\/.* b\/(.*)$/m); if (mm) chunks[mm[1]] = part }
   const n = c.files.length, running = A.status === 'running' || A.status === 'paused', msg = $('#c-msg') ? $('#c-msg').value : ''
   const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.f)), had = box.querySelector('details')
-  const notesBar = () => `<div class="nbar">${NOTES.length} note${NOTES.length === 1 ? '' : 's'} on this diff<span class="grow"></span><button class="btn sm primary" data-n="send">Send to ${esc(A.name)}</button></div>`
+  const notesBar = () => `<div class="nbar">${NOTES.length} note${NOTES.length === 1 ? '' : 's'} on this diff<span class="grow"></span><button class="btn sm primary" data-n="send">Send${A.plain ? '' : ` to ${esc(A.name)}`}</button></div>`
   const fileDiffs = () => c.files.map(f => `<details class="file" data-f="${esc(f.file)}" ${(had ? open.has(f.file) : n <= 6) ? 'open' : ''}><summary>${ICON.caretR}<span class="grow ell">${esc(f.was ? `${f.was} → ${f.file}` : f.file)}</span>${f.binary ? '<span class="faint">binary</span>' : `<span class="add">+${f.add}</span><span class="del">−${f.del}</span>`}</summary><div class="diff">${diffHtml(chunks[f.file] || '')}</div></details>`).join('')
   const of = c.scope === 'all' ? `All changes since ${c.base}` : c.scope ? ((c.log || []).find(x => x.id === c.scope) || {}).subject || c.scope.slice(0, 7) : ''
   box.innerHTML = of ? `<div class="cbar"><div class="br grow ell">${c.scope === 'all' ? ICON.branch : ICON.commit}${esc(of)}<span>· ${n} file${n === 1 ? '' : 's'}</span></div><button class="btn sm" data-c="open">Only what is not committed</button></div><div id="prbar" hidden></div>${NOTES.length ? notesBar() : ''}${fileDiffs()}` : `
@@ -812,7 +815,7 @@ function renderApprovals() {
   const box = $('#approvals')
   if (box._k === key) return
   box._k = key
-  box.innerHTML = list.map(r => `<div class="approval"><div class="ttl">${ICON.shield}<div>${esc(A.name)} wants to use ${esc(r.tool)}${r.desc ? ` <span>· ${esc(r.desc)}</span>` : ''}</div></div><pre>${esc(r.input)}</pre>
+  box.innerHTML = list.map(r => `<div class="approval"><div class="ttl">${ICON.shield}<div>${esc(A.plain ? engOf(A.engine).label : A.name)} wants to use ${esc(r.tool)}${r.desc ? ` <span>· ${esc(r.desc)}</span>` : ''}</div></div><pre>${esc(r.input)}</pre>
     <div class="acts"><button class="btn primary" data-ap="${r.id}" data-ok="1">Allow</button>${r.once ? '' : `<button class="btn" data-ap="${r.id}" data-ok="1" data-always="1">Always allow ${esc(r.tool)}</button>`}<button class="btn danger" data-ap="${r.id}">Deny</button></div></div>`).join('')
   const first = box.querySelector('.btn.primary')
   if (first) first.focus()
@@ -1041,7 +1044,7 @@ function renderFoot() {
   const q = A.queue ? A.queue.filter(x => !x.mine).length : 0, ups = Team.upIds(A).length, leadBee = Team.leadOf(S.agents, A.id)
   $('#hint').textContent = mate && A.status !== 'running' ? `${mate.name} is using this folder; your message will queue${q ? ` (${q})` : ''}`
     : hears() ? 'It waits for you: what you send reaches it right away'
-    : isBang(input.value.trim()) ? `${keysFor().send} runs it in this folder; ${A.name} reads what comes out with your next message`
+    : isBang(input.value.trim()) ? `${keysFor().send} runs it in this folder; ${A.plain ? engOf(A.engine).label : A.name} reads what comes out with your next message`
     : A.status === 'running' ? (input.value.trim() ? `${keysFor().send} queues it · ${keysFor().now} sends it now` : (A.queue || []).some(x => x.mine) ? `${keysFor().now} interrupts and sends what is queued` : 'What you send now waits for this round')
     : A.status === 'paused' ? 'Paused'
     : A.status === 'setup' ? 'Setting up the repo…'
@@ -1367,7 +1370,7 @@ async function boot() {
     if (d.term) showTerm(true, d.term === 'teams' ? d.term : '')
     if (d.make) { setTab('files'); startNew('file') }
     if (d.file) openFromOutside(d.file, d.line)
-    if (d.text) putText(d.text)
+    if (d.text) suggest(d.text)
     if (d.focus && !d.file && !d.own && !d.find && !d.term && !d.make && tab === 'chat' && !$('#asks .ask1')) input.focus()
   })
   if (EMBED) parent.postMessage({ hive: 'up' }, '*')

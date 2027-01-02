@@ -85,11 +85,12 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/shots/group-dark.webp">
-  <img src="docs/shots/group.webp" alt="A group chat beside Hazel's page: Queen gives a review to Buzz and a question to Puff, both answer, and Queen sums it up">
+  <img src="docs/shots/group.webp" alt="A group chat: Queen gives a review to Buzz and a question to Puff and sums up what came back. Below, Hazel and Mochi are asked at once: Mochi has answered, and Hazel is running the tests">
 </picture>
 
 - **Tell her what you want.** She has her own place above the bees and leads all of them. She picks the bees, hands out the work, waits and sums it up. Only the bees she needs wake up.
-- **Or lead it yourself.** `@mention` a bee in a group and it starts. Without a name, a small model picks who the message is for.
+- **Or lead it yourself.** `@mention` one bee or several, and they answer at the same time. For a message without a name you choose who replies: whoever it is about, everyone, or always the same bee.
+- **Claude Code, Codex and Gemini in one chat.** Each bee has a conversation of its own in every group, so nothing mixes with its other work. Watch what each one is doing, stop just one, reply to a single answer, or send files to all of them.
 - **Bees ask each other** a question or hand a job over, never with more rights than the bee it came from.
 
 ### From a branch to a merged pull request
@@ -99,7 +100,7 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
   <img src="docs/shots/changes.webp" alt="The Changes tab: a diff in the middle, the list of changed files and the commit box on the right">
 </picture>
 
-- **Projects.** Open a folder, or paste a Git link and go on working while it is cloned.
+- **Projects.** Open a folder, or paste a Git link and go on working while it is cloned. Click the project and start to chat, on Claude Code, Codex or any other CLI you have: you need no bee for that.
 - **Workspaces.** Each piece of work gets a branch and a folder of its own (a git worktree). Start one from any branch on your Mac or on the server, from a GitHub issue, or on a pull request. When your copy is behind GitHub, it begins with the newer code.
 - **Notes on the diff.** Click a line, write what should change, and send all your notes to the bee at once.
 - **Commit, push, pull, switch branches, open the pull request**, with the message written for you if you like. When a check fails, **Fix checks** hands the logs to the bee.
@@ -130,7 +131,8 @@ Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl)
 ### It remembers, and spends less
 
 - **Tell a bee once.** A lasting preference is saved in the same round, with an Undo beside it.
-- **Overnight**, two helper bees turn the day's chats into memory and reusable skills. Each line shows what it rests on, and you can take it off.
+- **Overnight**, **Dreamer** turns the day's chats into memory and **Gardener** turns steps that worked into skills. Each line shows what it rests on, and you can take it off.
+- **Talk to them too.** Ask Dreamer what the hive knows about you, or to forget something. Ask Gardener to write down what a bee just did. They are in the **Court** at the top of the sidebar, with Queen and the Librarian, and each says what it is for when you open it.
 - **Role, memory and skills are files** you can read and edit, for one bee, one project or the whole hive.
 - **Fewer tokens.** Sessions are compacted before they get expensive, and MCP servers a bee does not need are left out. In a measured three-round task a bee carried about 30% less context per round than plain `claude -p` with the same setup (29k against 44k tokens).
 

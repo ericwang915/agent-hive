@@ -44,8 +44,9 @@ module.exports = h => {
   function ensure() {
     if (!S().keeper) {
       const dir = path.join(root(), 'librarian')
-      S().keeper = { id: crypto.randomUUID(), keeper: true, name: 'Librarian', engine: h.engine(), model: '', prompt: '', soul: SOUL, color: '#7FB2D9', permission: 'safe', schedule: { mode: 'manual' }, noMcp: true, noSkills: true, browser: true, sleepResume: true, freshSchedule: true, mcpOff: [], task: 'librarian', workspace: dir, own: dir, status: 'idle', createdAt: Date.now(), queue: [], xp: 0 }
+      S().keeper = { id: crypto.randomUUID(), keeper: true, staff: 'keeper', name: 'Librarian', engine: h.engine(), model: '', prompt: '', soul: SOUL, color: '#7FB2D9', permission: 'safe', schedule: { mode: 'manual' }, noMcp: true, noSkills: true, browser: true, sleepResume: true, freshSchedule: true, mcpOff: [], task: 'librarian', workspace: dir, own: dir, status: 'idle', createdAt: Date.now(), queue: [], xp: 0 }
     }
+    S().keeper.staff = 'keeper'
     if (S().keeper.face === '19') delete S().keeper.face                      // it looked like Dreamer; now it has a face of its own (STAFF in common.js), unless the user chose one
     try { fs.mkdirSync(S().keeper.workspace, { recursive: true }) } catch {}
     if (!S().settings.wikiMade) { try { if (!W.all(root()).length) W.make(root(), { name: 'Shared', about: 'What every bee should be able to look up' }); S().settings.wikiMade = true } catch (e) { console.error('wiki', e) } }
@@ -56,7 +57,7 @@ module.exports = h => {
   // A chat of a bee: the wikis the bee was given. A chat of the Librarian: all of them with the user, but only the asking bee's when it answers a bee
   function seen(a) {
     const list = W.all(root())
-    if (!isKeeper(a)) { const b = h.beeFor(a), p = h.projectOf(a); return b ? list.filter(w => W.sees(w, b.id, p && p.id)) : [] }
+    if (!isKeeper(a)) { const b = h.beeFor(a), p = h.projectOf(a); return b && !b.staff ? list.filter(w => W.sees(w, b.id, p && p.id)) : [] }
     if (!a.from) return list
     const asker = h.anyId(a.from)
     return asker ? seen(asker) : []

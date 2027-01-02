@@ -26,8 +26,20 @@ const TOOLS = [
 // The Librarian has the same tool with more to it
 const KEEPER_WIKI = { name: 'wiki', description: 'The wikis, which you look after. find, read, list: look things up. save: take in a text, a link or a file; it is worked into the pages in the background. write: put one page right when the user tells you what is wrong with it; give the whole page, as read gives it. remove: take a page out. settle: an open question is answered. check: look over a whole wiki for contradictions, outdated statements, missing links and missing pages. rules: what the user wants kept to in a wiki; with text they are replaced. new: make a wiki. give: say which bees may use one. write, remove, check, rules with text, new and give only when the user asks for it.',
   inputSchema: { type: 'object', required: ['op'], properties: { op: str('What to do', { enum: ['find', 'read', 'list', 'save', 'write', 'remove', 'settle', 'check', 'rules', 'new', 'give'] }), query: str('For find: what you want to know'), wiki: str('The name of the wiki'), page: str('For read, write and remove: the page'), title: str('For save and write: the title'), about: str('For write and new: one line on what it is about'), kind: str('For write: what the page is', { enum: ['entity', 'concept', 'summary', 'comparison', 'overview'] }), text: str('For save: the text itself. For write: the whole page in Markdown, without the title and the list of sources. For rules: all the rules, or an empty text for none'), url: str('For save: the link to read'), file: str('For save: a file attached to this chat'), bees: { type: 'array', items: { type: 'string' }, description: 'For new and give: the names of the bees that may use it, or "all"' }, id: str('For settle: the id of the question') } } }
+// Dreamer and Gardener have one tool more (court.js), and no wiki
+const COURT = {
+  dreamer: { name: 'memory', description: 'The memories of the hive, which you look after: the shared one, which every bee starts with, and one for each bee. list: whose there are. read: the lines of one, with their ids. find: lines in all of them that say something. why: what a line rests on, with the day and the bee. add: a line more. change: put a line right. remove: take a line out for good. chats: what was said in the bees\' chats, a list, or one of them with its id. run: go over the new chats now instead of at night. add, change, remove and run only when the user asks for it.',
+    inputSchema: { type: 'object', required: ['op'], properties: { op: str('What to do', { enum: ['list', 'read', 'find', 'why', 'add', 'change', 'remove', 'chats', 'run'] }), whose: str('Whose memory: "shared", or the name of a bee. For read, why, add, change and remove'), line: str('For why, change and remove: the id of the line, as read gives it'), text: str('For add and change: the line as it should be, one sentence, in the language the user writes in. For find: what to look for'), bee: str('For chats: only those of this bee'), id: str('For chats: the id of one, to read it') } } },
+  gardener: { name: 'skills', description: 'The skills of the hive, which you look after: written steps the bees start with. list: all of them and who gets them. read: a whole one. write: a new one, or one that is there, as a whole; read it first and keep what is still right. give: say which bees get one. remove: take one out. chats: what was said in the bees\' chats, a list, or one of them with its id. run: go over the new chats now instead of at night. write, give, remove and run only when the user asks for it.',
+    inputSchema: { type: 'object', required: ['op'], properties: { op: str('What to do', { enum: ['list', 'read', 'write', 'give', 'remove', 'chats', 'run'] }), name: str('The name of the skill, in small letters with hyphens'), description: str('For write: when it is to be used, in one sentence'), text: str('For write: the whole skill in Markdown, with the concrete steps and commands'), bees: { type: 'array', items: { type: 'string' }, description: 'For give, and for write of a new one: the names of the bees that get it, or "all"' }, bee: str('For chats: only those of this bee'), id: str('For chats: the id of one, to read it') } } },
+}
+// A chat in a project that belongs to no bee (main.js, hostFor) has no memory, tasks or automations of its own. What it remembers is about the user, for everybody
+const BEE_ONLY = ['forget', 'task', 'automation']
+const PLAIN_TOOLS = TOOLS.filter(t => !BEE_ONLY.includes(t.name)).map(t => (t.name !== 'remember' ? t : { name: 'remember', description: 'Save one lasting fact about the user that every agent here should start with: a preference, or how they want things done. One sentence. Not for what belongs to this project, and never keys or passwords.',
+  inputSchema: { type: 'object', required: ['text'], properties: { text: t.inputSchema.properties.text } } }))
+const courtAllowed = k => (COURT[k] ? ['mcp__hive__' + COURT[k].name] : [])
 // How a call of one of them reads in the chat
-const SAYS = { remember: 'Remember', forget: 'Forget', task: 'Task list', automation: 'Automation', ask_user: 'Ask you', ask_bee: 'Ask a bee', hand_off: 'Hand over', chats: 'Other chats', wiki: 'Wiki' }
+const SAYS = { remember: 'Remember', forget: 'Forget', task: 'Task list', automation: 'Automation', ask_user: 'Ask you', ask_bee: 'Ask a bee', hand_off: 'Hand over', chats: 'Other chats', wiki: 'Wiki', memory: 'Memories', skills: 'Skills' }
 const ALLOWED = TOOLS.map(t => 'mcp__hive__' + t.name)
 
 // The same for a CLI without these tools: it writes one block at the end of its reply. Fixed text
@@ -42,6 +54,9 @@ At the very end of a reply you may add one fenced block marked \`hive\` with a J
  "wiki": [{"wiki": "its name", "title": "what it is", "text": "the whole text, or a url instead"}]}
 \`\`\`
 remember only what still matters weeks from now, never keys or passwords. An automation only when the user asks for one, and wiki only when they ask you to keep something in a wiki.`
+
+const PLAIN_TEXT = TEXT_TOOLS.replace(/\{"remember": .*\n/, '{"remember_user": ["a lasting fact about the user that every agent here should know"],\n').replace(/ "(tasks|automation)": .*\n/g, '')
+  .replace(/remember only what[\s\S]*$/, 'remember_user only what still matters weeks from now, never keys or passwords; what matters for this project belongs in its files. wiki only when the user asks you to keep something in one.')
 
 // → {text: the reply without the block, acts: [{tool, args}]}
 function parseBlock(reply) {
@@ -59,7 +74,7 @@ function parseBlock(reply) {
   for (const t of list(o.automation)) if (obj(t)) acts.push({ tool: 'automation', args: { ...t, op: 'create' } })
   if (obj(o.ask_user)) acts.push({ tool: 'ask_user', args: o.ask_user })
   for (const t of list(o.hand_off)) if (obj(t)) acts.push({ tool: 'hand_off', args: t })
-  for (const t of list(o.wiki)) if (obj(t)) acts.push({ tool: 'wiki', args: t })
+  for (const k of ['wiki', 'memory', 'skills']) for (const t of list(o[k])) if (obj(t)) acts.push({ tool: k, args: t })
   return { text, acts }
 }
 
@@ -198,4 +213,4 @@ ${stat}
 ${String(diff).slice(0, 60000)}`
 const fixPrompt = (pr, checks) => `These checks failed on pull request #${pr.number} (${pr.url}). Find out why, fix the cause and run the same check here if you can. Do not push; tell me what was wrong.\n\n${checks.map(c => `## ${c.name}\n${c.link || ''}\n${c.log ? '```\n' + c.log + '\n```' : '(no log)'}`).join('\n\n')}`
 
-module.exports = { TOOLS, KEEPER_WIKI, SAYS, ALLOWED, TEXT_TOOLS, parseBlock, secretish, parseWhen, QUIET, quiet, autoPrompt, limitOf, LOOK_MAX, lookPrompt, parseIdeas, digest, resumePoint, noteText, commitPrompt, prPrompt, fixPrompt }
+module.exports = { TOOLS, KEEPER_WIKI, COURT, courtAllowed, SAYS, ALLOWED, TEXT_TOOLS, PLAIN_TEXT, PLAIN_TOOLS, BEE_ONLY, parseBlock, secretish, parseWhen, QUIET, quiet, autoPrompt, limitOf, LOOK_MAX, lookPrompt, parseIdeas, digest, resumePoint, noteText, commitPrompt, prPrompt, fixPrompt }

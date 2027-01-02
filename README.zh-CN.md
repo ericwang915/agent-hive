@@ -84,11 +84,12 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/shots/group-dark.webp">
-  <img src="docs/shots/group.webp" alt="Hazel 页面旁边的群聊：Queen 让 Buzz 评审、让 Puff 调查，两只都回复后由 Queen 汇总">
+  <img src="docs/shots/group.webp" alt="群聊：Queen 让 Buzz 评审、让 Puff 调查，再汇总结果；下面同时问了 Hazel 和 Mochi，Mochi 已经回答，Hazel 正在跑测试">
 </picture>
 
 - **告诉她你要什么。** 她单独排在蜜蜂上面，带着所有蜜蜂。她挑蜜蜂、分派、等结果、汇总，只叫醒需要的那几只。
-- **也可以自己带。** 在群里 `@` 谁，谁就开始；不写名字时，由小模型判断该给谁。
+- **也可以自己带。** 在群里 `@` 一只或几只，它们同时回答；不写名字的消息由谁回，你来定：看内容决定、所有蜜蜂，或固定一只。
+- **Claude Code、Codex、Gemini 在同一个群里。** 每只蜜蜂在每个群里都有自己的对话，不和它的其他工作混在一起。你能看到每只正在做什么，只停其中一只，单独回复某条回答，也可以把文件发给大家。
 - **蜜蜂之间可以互相提问、转交工作**，权限不会高于交出工作的那只。
 
 ### 从开分支到合并 PR
@@ -98,7 +99,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
   <img src="docs/shots/changes.webp" alt="Changes 标签：中间是 diff，右边是改动的文件列表和提交框">
 </picture>
 
-- **工作区。** 每件事有自己的分支和文件夹（git worktree），可以直接从 GitHub issue 或 PR 开始。本地落后时，用 GitHub 上更新的代码起头。
+- **项目。** 打开一个文件夹，或粘贴 Git 链接（克隆时你可以继续做别的）。点一下项目就能开聊，用 Claude Code、Codex 或你装的其他 CLI 都行，不需要先有蜜蜂。
+- **工作区。** 每件事有自己的分支和文件夹（git worktree），可以从本地或服务器上的任意分支、GitHub issue 或 PR 开始。本地落后时，用 GitHub 上更新的代码起头。
 - **在 diff 上写批注。** 点一行，写要改什么，写完一次发给蜜蜂。
 - **提交、推送、开 PR**，说明可以让模型代写。检查没过时，**Fix checks** 会把日志交给蜜蜂。
 
@@ -128,7 +130,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 ### 记得住，也更省
 
 - **说一次就行。** 长期偏好当轮就存下来，旁边有撤销按钮。
-- **每天夜里**，两只帮手蜜蜂把当天的聊天整理成记忆和可复用的技能。每一条都能看到依据，也可以拿掉。
+- **每天夜里**，**Dreamer** 把当天的聊天整理成记忆，**Gardener** 把有效的步骤写成可复用的技能。每一条都能看到依据，也可以拿掉。
+- **也可以直接和它们聊。** 问 Dreamer 蜂巢记得你什么，或让它忘掉某件事；让 Gardener 把一只蜜蜂刚做完的事写成技能。它们和 Queen、Librarian 一起在侧栏最上面的 **Court** 里，点进去就写着各自做什么。
 - **角色、记忆、技能都是文件**，可以直接看、直接改，分别属于一只蜜蜂、一个项目或整个蜂巢。
 - **更省 token。** 会话在变贵之前先压缩，用不到的 MCP 服务器不加载。在一次实测的三轮任务里，同样配置下每轮携带的上下文比直接用 `claude -p` 少约 30%（2.9 万对 4.4 万 token）。
 
