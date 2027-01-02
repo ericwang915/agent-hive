@@ -830,7 +830,7 @@ function palAll() {
     ...VIEWS.map(([id, label, icon]) => ({ label, icon: ICON[icon], run: () => show(id) })),
     { label: 'New automation', icon: ICON.calendar, run: () => openAuto() },
     { label: 'Queen', icon: ICON.crown, st: 'Leads every bee', run: () => openQueenRoom() }, ...(S.keeper ? [{ label: S.keeper.name, icon: ICON.book, st: 'Looks after the wikis', run: () => openLast(S.keeper.id) }] : []), ...WK.wikis.map(w => ({ label: `Wiki: ${w.name}`, icon: ICON.book, st: plural(w.pages.length, 'page'), run: () => openWiki(w.id) })), ...WK.wikis.flatMap(w => w.pages.map(p => ({ label: p.title, icon: ICON.doc, st: `Wiki: ${w.name}`, run: () => openWiki(w.id, p.id) }))),
-    { label: 'New group', icon: ICON.plus, run: () => openGroup() }, { label: 'Add a project folder', icon: ICON.plus, run: () => ACT['project-new']() },
+    { label: 'New group', icon: ICON.plus, run: () => openGroup() }, { label: 'Open a folder as a project', icon: ICON.folder, run: () => ACT['project-folder']() }, { label: 'Clone a project from Git', icon: ICON.cloudDown, run: () => askClone() },
     ...(S.projects || []).map(p => ({ label: `Project: ${p.name}`, icon: ICON.folder, st: tilde(p.path, S.home), run: () => openProject(p.id) })),
     ...R.rooms.filter(r => !queens(r)).map(r => ({ label: `Group: ${r.name}`, icon: ICON.chat, st: r.queen ? 'Queen leads' : 'No Queen', run: () => openRoom(r.id, true) })),
     { label: 'Themes', icon: ICON.palette, st: THEME.now().name, kbd: '⌘K ⌘T', run: () => togglePal(true, true) },
@@ -1465,6 +1465,7 @@ function linkMenu(e, down, up) {
 }
 document.addEventListener('contextmenu', e => {
   if (e.target.closest('input, textarea, .sel, .md')) return closeCtx()          // keep the native menu for text
+  if (rowMenu(e)) return
   const chat = e.target.closest('[data-chat]'); if (chat) return chatMenu(e, chat.dataset.chat)
   const dir = e.target.closest('[data-dir]'); if (dir) return dirMenu(e, dir.dataset.dir)
   const space = e.target.closest('[data-space]'); if (space) return spaceMenu(e, space.dataset.space)
@@ -1578,6 +1579,7 @@ async function boot() {
   hive.on('side', l => { S.side = l; renderChats() })
   hive.on('spaces', x => { S.spaces = x; renderProjects(); renderProject(); renderBee(); renderTasks() })
   hive.on('say', t => toast(t))
+  hive.on('clones', l => { S.clones = l; renderProjects() }); hive.on('cloned', cloned)
   hive.on('projects', p => { S.projects = p; renderProjects(); renderProject(); renderBee() })
   hive.on('ui-scale', v => { S.settings.uiScale = v; renderSettings() })
   hive.on('look', o => { THEME.set(o); renderSettings() }); hive.on('themes', () => togglePal(true, true))

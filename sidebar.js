@@ -198,7 +198,7 @@ function renderChats() {
   renderQueen()
   const L = S.side, items = sideItems(), by = new Map(items.map(i => [i.key, i])), q = (listQ || '').trim().toLowerCase()
   sideHead('chats', 'Bees', `<button class="ib hov" data-act="side-opt" title="Order and folding">${ICON.sliders}</button><button class="ib${listQ === null ? '' : ' on'}" data-act="side-find" title="Find a bee, group or chat">${ICON.search}</button><button class="ib" data-act="bee-add" title="New bee or folder">${ICON.plus}</button>`)
-  sideHead('projects', 'Projects', `<button class="ib" data-act="project-new" title="Add a project folder">${ICON.plus}</button>`)
+  sideHead('projects', 'Projects', `<button class="ib" data-act="project-new" title="Add a project">${ICON.plus}</button>`)
   $('#side-q').hidden = listQ === null || !!sideFold.chats
   renderProjects(); renderGroups(q)
   const row = k => { const i = by.get(k); return i.team.length > 1 ? squadRow(i.team[0]) : chatRow(i.team[0]) }
@@ -328,13 +328,15 @@ function spaceRow(x) {
 function renderProjects() {
   if (projRen && $('#proj-rename')) return
   loadBranches()
-  const list = [...(S.projects || [])].map(p => ({ p, bees: beesIn(p) })).sort((x, y) => Math.max(0, ...y.bees.map(lastAt)) - Math.max(0, ...x.bees.map(lastAt)) || x.p.name.localeCompare(y.p.name))
-  setHtml($('#side-projects'), list.map(({ p, bees }) => {
+  const list = [...(S.projects || [])].map(p => { const bees = beesIn(p); return { p, bees, at: Math.max(p.addedAt || 0, ...bees.map(lastAt), ...spacesOf(p).flatMap(spaceChats).map(chatAt)) } }).sort((x, y) => y.at - x.at || x.p.name.localeCompare(y.p.name))
+  // one that is being cloned stands on top until it is here
+  const coming = (S.clones || []).map(c => `<div class="pj-g cl"><div class="pjr" title="${esc(tilde(c.dir, S.home))}">${c.err ? ICON.cloudDown : '<span class="spin"></span>'}<b class="ell grow">${esc(c.name)}</b>${c.err ? `<button class="lnk" data-act="clone-again" data-id="${c.id}">Try again</button>` : `<span class="v">${esc(c.step)}${c.pct ? ` ${c.pct}%` : ''}</span>`}<button class="ib sm" data-act="clone-drop" data-id="${c.id}" title="${c.err ? 'Take it off the list' : 'Stop'}">${ICON.x}</button></div>${c.err ? `<div class="cl-e">${esc(c.err)}</div>` : ''}</div>`).join('')
+  setHtml($('#side-projects'), (list.length ? coming : '') + list.map(({ p, bees }) => {
     if (projRen === p.id) return `<div class="pjr on">${projTile(p, 16)}<input type="text" class="rename grow" id="proj-rename" maxlength="40" spellcheck="false" value="${esc(p.name)}"></div>`
     const here = onPage('bee') && bees.some(b => b.id === beeId) && !(chatById(chatId) || {}).space, sorted = [...bees].sort((x, y) => lastAt(y) - lastAt(x)), shut = projFold[p.id], homes = bees.flatMap(b => allOf(b).filter(c => !c.space))
     return `<div class="pj-g"><div class="pjr${onPage('project') && projId === p.id ? ' on' : ''}" data-project="${p.id}"><button class="go" data-act="project-page" data-id="${p.id}" title="${esc(tilde(p.path, S.home))}">${projTile(p, 16)}<span class="ell">${esc(p.name)}</span></button><span class="tools"><button class="ib sm" data-act="proj-fold" data-id="${p.id}" title="${shut ? 'Show' : 'Hide'} its folders">${shut ? ICON.caretR : ICON.caret}</button><button class="ib sm" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button><button class="ib sm" data-act="project-add" data-id="${p.id}" title="New workspace, or a bee here">${ICON.plus}</button></span></div>
       ${shut ? '' : wsCard({ attrs: `data-project="${p.id}" data-act="project" data-id="${p.id}" title="The project's own folder"`, on: here, fresh: homes.some(chatFresh), name: 'Main folder', house: true, sub: BR[p.id] || (bees.length ? sorted.slice(0, 3).map(b => b.name).join(', ') : 'No bees in it yet'), bees: sorted.slice(0, 4).map(b => agentChip(b)).join(''), need: needPill(homes.filter(chatWaits).length), run: homes.some(c => c.status === 'running'), at: bees.length && lastAt(sorted[0]) }) + spacesOf(p).map(spaceRow).join('')}</div>`
-  }).join('') || `<button class="add-in" data-act="project-new">${ICON.plus}Add a project folder</button>`)
+  }).join('') || coming || `<button class="add-in" data-act="project-new">${ICON.plus}Add a project</button>`)
 }
 document.addEventListener('focusout', async e => {
   if (e.target.id !== 'proj-rename' || !projRen) return

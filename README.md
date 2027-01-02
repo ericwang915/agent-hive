@@ -66,6 +66,7 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
 - **It asks when it is stuck**, with answers to pick from, and it goes on by itself when your plan's usage limit is over.
 - **Run a command yourself.** Start a message with `!`: it runs in the bee's folder, and the bee sees what came out.
 - **Keep a chat.** Copy an answer or the whole chat as Markdown, or save it as a file.
+- **Read and change what makes it itself.** The Files tab opens its `SOUL.md`, `MEMORY.md` and skills beside the files of its folder.
 - **Find your way back.** ⇧⌘T opens the chat you just closed, ⇧⌘A goes to the next one that waits for you.
 - **A terminal, a file editor and previews** of what it made, all in the bee's folder. The + menu also opens [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams) there.
 
@@ -98,9 +99,10 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
   <img src="docs/shots/changes.webp" alt="The Changes tab: a diff in the middle, the list of changed files and the commit box on the right">
 </picture>
 
-- **Workspaces.** Each piece of work gets a branch and a folder of its own (a git worktree). Start one from a GitHub issue or on a pull request. When your copy is behind GitHub, it begins with the newer code.
+- **Projects.** Open a folder, or paste a Git link and go on working while it is cloned.
+- **Workspaces.** Each piece of work gets a branch and a folder of its own (a git worktree). Start one from any branch on your Mac or on the server, from a GitHub issue, or on a pull request. When your copy is behind GitHub, it begins with the newer code.
 - **Notes on the diff.** Click a line, write what should change, and send all your notes to the bee at once.
-- **Commit, push, pull request**, with the message written for you if you like. When a check fails, **Fix checks** hands the logs to the bee.
+- **Commit, push, pull, switch branches, open the pull request**, with the message written for you if you like. When a check fails, **Fix checks** hands the logs to the bee.
 
 ### A browser of its own
 

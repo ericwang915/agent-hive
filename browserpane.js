@@ -109,7 +109,7 @@ const Web = (() => {
     const was = known.get(s.id) || none, had = has(s.id)
     known.set(s.id, s)
     // the first page a bee opens in the chat in front comes into view by itself; so does a request to take over
-    if (view === 'bee' && s.id === chatId && panelOn() && beeTab !== 'browser' && soulEdit === null && !memEdit && ((!was.tabs.length && s.tabs.length && s.doing) || (!was.hand && s.hand))) { beeTab = 'browser'; return renderBee() }
+    if (view === 'bee' && s.id === chatId && panelOn() && beeTab !== 'browser' && !memEdit && ((!was.tabs.length && s.tabs.length && s.doing) || (!was.hand && s.hand))) { beeTab = 'browser'; return renderBee() }
     if (s.id === id) had === has(s.id) ? paint() : renderBee()          // the panel is wide only while there is a page to show
   })
   hive.on('browser-say', d => toChat(d.id, d.text))

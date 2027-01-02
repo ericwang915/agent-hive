@@ -382,6 +382,7 @@ function setTab(t, quiet) {
   else if (t === 'media') loadMedia()
   else if (t === 'files') { if (!EMBED || (!F.cur && !quiet)) setSide(true) }
   else $('#input').focus()
+  tellFile()
 }
 for (const x of ['#h-task', '#where']) $(x).addEventListener('click', () => setSide(true))
 $('.tabs .to-chat').innerHTML = ICON.left + 'Chat'
@@ -389,11 +390,13 @@ document.querySelector('.tabs').addEventListener('click', e => { const b = e.tar
 
 // ───────── Changes ─────────
 let diffAt = new URLSearchParams(location.search).get('diff') || ''          // the file to show first
+let scope = ''                                            // '' what is not committed, 'all' since the base, or one commit; set by the panel
+function setScope(x) { if (scope !== x) { scope = x; changesData = null } }
 async function loadChanges(quiet) {
   if (tab !== 'changes' || changesLoading) return
   changesLoading = true
   if (!changesData && !quiet) $('#changes').innerHTML = '<div class="note">Reading changes…</div>'
-  const r = await call('changes', ID)
+  const r = await call('changes', ID, scope)
   changesLoading = false
   if (r) { changesData = r; if (!$('.dform')) renderChanges(); loadPr() }      // a note being written is left alone
 }
@@ -404,17 +407,19 @@ function renderChanges() {
   for (const part of c.diff.split(/^(?=diff --git )/m)) { const mm = part.match(/^diff --git a\/.* b\/(.*)$/m); if (mm) chunks[mm[1]] = part }
   const n = c.files.length, running = A.status === 'running' || A.status === 'paused', msg = $('#c-msg') ? $('#c-msg').value : ''
   const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.f)), had = box.querySelector('details')
-  box.innerHTML = `
-  <div class="cbar"><div class="br grow ell">${ICON.branch}${esc(c.branch || '(no commits yet)')}${c.isolated ? `<span>· ${c.ahead} ahead of ${esc(c.mainBranch)}</span>` : ''}</div>
+  const notesBar = () => `<div class="nbar">${NOTES.length} note${NOTES.length === 1 ? '' : 's'} on this diff<span class="grow"></span><button class="btn sm primary" data-n="send">Send to ${esc(A.name)}</button></div>`
+  const fileDiffs = () => c.files.map(f => `<details class="file" data-f="${esc(f.file)}" ${(had ? open.has(f.file) : n <= 6) ? 'open' : ''}><summary>${ICON.caretR}<span class="grow ell">${esc(f.was ? `${f.was} → ${f.file}` : f.file)}</span>${f.binary ? '<span class="faint">binary</span>' : `<span class="add">+${f.add}</span><span class="del">−${f.del}</span>`}</summary><div class="diff">${diffHtml(chunks[f.file] || '')}</div></details>`).join('')
+  const of = c.scope === 'all' ? `All changes since ${c.base}` : c.scope ? ((c.log || []).find(x => x.id === c.scope) || {}).subject || c.scope.slice(0, 7) : ''
+  box.innerHTML = of ? `<div class="cbar"><div class="br grow ell">${c.scope === 'all' ? ICON.branch : ICON.commit}${esc(of)}<span>· ${n} file${n === 1 ? '' : 's'}</span></div><button class="btn sm" data-c="open">Only what is not committed</button></div><div id="prbar" hidden></div>${NOTES.length ? notesBar() : ''}${fileDiffs()}` : `
+  <div class="cbar"><div class="br grow ell">${ICON.branch}${esc(c.branch || '(no commits yet)')}${c.isolated ? `<span>· ${c.toMerge} ahead of ${esc(c.mainBranch)}</span>` : ''}</div>
     <button class="btn sm ghost" data-c="refresh">${ICON.refresh}Refresh</button><button class="btn sm ghost" data-c="term">${ICON.terminal}Terminal</button>
-    ${c.isolated ? `<button class="btn sm" data-c="merge" ${c.ahead > 0 && !n && !running ? '' : 'disabled'} title="${n ? 'Commit first' : c.ahead ? '' : 'No new commits on the branch'}">${ICON.merge}Merge into ${esc(c.mainBranch)}</button>` : ''}
+    ${c.isolated ? `<button class="btn sm" data-c="merge" ${c.toMerge > 0 && !n && !running ? '' : 'disabled'} title="${n ? 'Commit first' : c.toMerge ? '' : 'No new commits on the branch'}">${ICON.merge}Merge into ${esc(c.mainBranch)}</button>` : ''}
     ${c.origin ? `<button class="btn sm" data-c="pr" ${n ? 'disabled title="Commit first"' : ''}>${ICON.pr}Open PR</button>` : ''}
     ${n ? `<button class="btn sm danger" data-c="discard">Discard</button>` : ''}</div>
   <div id="prbar" hidden></div>
-  ${NOTES.length ? `<div class="nbar">${NOTES.length} note${NOTES.length === 1 ? '' : 's'} on this diff<span class="grow"></span><button class="btn sm primary" data-n="send">Send to ${esc(A.name)}</button></div>` : ''}
+  ${NOTES.length ? notesBar() : ''}
   ${n ? `<div class="commit"><textarea id="c-msg" rows="1" placeholder="Commit message" spellcheck="false">${esc(msg)}</textarea><button class="btn icon" data-c="write" title="Write the message from the changes">${ICON.spark}</button><button class="btn primary" data-c="commit" ${running ? 'disabled title="Wait for this round to finish"' : ''}>Commit ${n} file${n === 1 ? '' : 's'}</button></div>` : ''}
-  ${n ? c.files.map(f => `<details class="file" data-f="${esc(f.file)}" ${(had ? open.has(f.file) : n <= 6) ? 'open' : ''}><summary>${ICON.caretR}<span class="grow ell">${esc(f.file)}</span>${f.binary ? '<span class="faint">binary</span>' : `<span class="add">+${f.add}</span><span class="del">−${f.del}</span>`}</summary><div class="diff">${diffHtml(chunks[f.file] || chunks[f.file.replace(/^.* => /, '')] || '')}</div></details>`).join('')
-    : `<div class="note">No changes${c.isolated && c.ahead ? `<br>${c.ahead} commit${c.ahead === 1 ? '' : 's'} not merged into ${esc(c.mainBranch)} yet` : ''}</div>`}`
+  ${n ? fileDiffs() : `<div class="note">No changes${c.isolated && c.toMerge ? `<br>${c.toMerge} commit${c.toMerge === 1 ? '' : 's'} not merged into ${esc(c.mainBranch)} yet` : ''}</div>`}`
   renderPr(); growMsg()
   if (diffAt) { const d = [...box.querySelectorAll('details.file')].find(x => x.dataset.f === diffAt); diffAt = ''; if (d) { d.open = true; d.scrollIntoView({ block: 'start' }) } }
 }
@@ -423,6 +428,7 @@ $('#changes').addEventListener('click', async e => {
   if (!b || b.disabled) return
   const k = b.dataset.c, again = async ok => { if (ok) { changesData = null; await loadChanges() } }
   if (k === 'refresh') return loadChanges()
+  if (k === 'open') { setScope(''); return loadChanges() }
   if (k === 'term') return call('terminal', ID)
   if (k === 'commit') { const m = $('#c-msg').value.trim(); if (!m) return $('#c-msg').focus(); b.disabled = true; const ok = await call('commit', ID, m); if (ok) { $('#c-msg').value = ''; toast('Committed') } return again(true) }
   if (k === 'discard') { if (confirm('Discard all uncommitted changes? This cannot be undone.')) again(await call('discard', ID)); return }
@@ -435,11 +441,11 @@ $('#changes').addEventListener('input', e => { if (e.target.id === 'c-msg') grow
 
 // ───────── Files ─────────
 // input: a name being typed in the tree ({kind: file | folder | rename, dir, from}); mode: tree | search
-const F = { kids: new Map(), open: new Set(), sel: '', selDir: false, line: 0, ready: false, cur: null, input: null, mode: 'tree', q: '', found: null }
+const F = { kids: new Map(), open: new Set(), sel: '', selDir: false, line: 0, ready: false, cur: null, input: null, mode: 'tree', q: '', found: null, read: saved('md-read', 'yes') !== 'no' }
 const parentOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 const baseOf = p => p.slice(p.lastIndexOf('/') + 1)
 const fmtSize = n => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB')
-const ed = () => $('#ed')
+const ed = () => $('#ed'), vbody = () => $('#view.read .vmd') || $('#view .ved') || $('#view .vbody')
 const dirty = () => !!(F.cur && F.cur.kind === 'text' && ed() && ed().value !== F.cur.text)
 async function loadDir(rel, quiet) {
   const r = quiet ? await hive.call('ls', ID, rel) : await call('ls', ID, rel)
@@ -512,23 +518,36 @@ const lineCount = t => t.split('\n').length
 function renderView() {
   const v = $('#view'), c = F.cur
   if (!c) { v.innerHTML = '<div class="note">Pick a file to read or edit it</div>'; return }
-  const canEdit = c.kind === 'text' && !c.cut && !c.outside
-  const bar = `<div class="vbar"><button class="btn sm ghost vback" data-v="back" title="Back to the conversation (Esc)">← Chat</button><span class="vdot" id="v-dot" hidden title="Unsaved changes">●</span><span class="grow ell" title="${esc(c.abs)}">${esc(c.rel)}</span><span class="sz" id="v-sz">${fmtSize(c.size)}${c.cut ? ' · first 400 KB shown, read-only' : c.kind === 'text' && c.outside ? ' · outside the folder, read-only' : ''}</span>`
-    + (c.kind === 'text' ? `<button class="btn sm icon ghost" data-v="find" title="Find ⌘F">${ICON.search}</button>` : '') + (canEdit ? `<button class="btn sm" data-v="save" id="v-save" disabled title="Save ⌘S">Save</button>` : '')
-    + `<button class="btn sm icon ghost" data-v="reveal" title="Show in Finder">${ICON.finder}</button></div>`
+  const canEdit = c.kind === 'text' && !c.cut && !c.outside, md = canEdit && /\.(md|markdown)$/i.test(c.rel), read = md && F.read && !F.line && !!c.text.trim()
+  v.classList.toggle('read', read)
+  const bar = `<div class="vbar"><button class="btn sm ghost vback" data-v="back" title="Back to the conversation (Esc)">← Chat</button><span class="vdot" id="v-dot" hidden title="Unsaved changes">●</span><span class="ell" title="${esc(c.abs || c.rel)}">${esc(c.rel)}</span>${c.own ? `<span class="sz ell">${esc(c.sub || '')}</span>` : ''}<span class="grow"></span><span class="sz" id="v-sz">${fmtSize(c.size)}${c.cut ? ' · first 400 KB shown, read-only' : c.kind === 'text' && c.outside ? ' · outside the folder, read-only' : ''}</span>`
+    + (md ? `<span class="seg vseg"><button type="button" data-v="read" class="${read ? 'on' : ''}">Read</button><button type="button" data-v="edit" class="${read ? '' : 'on'}">Edit</button></span>` : '') + (c.kind === 'text' && !c.own ? `<button class="btn sm icon ghost" data-v="find" title="Find ⌘F">${ICON.search}</button>` : '') + (canEdit ? `<button class="btn sm" data-v="save" id="v-save" disabled title="Save ⌘S">Save</button>` : '')
+    + (c.own && !c.abs ? '' : `<button class="btn sm icon ghost" data-v="reveal" title="Show in Finder">${ICON.finder}</button>`) + '</div>'
   if (c.kind === 'image') v.innerHTML = `${bar}<div class="vbody"><div class="vimg"><img src="${esc(fileUrl(c.abs))}" alt=""></div></div>`
   else if (c.kind === 'binary') v.innerHTML = `${bar}<div class="vbody"><div class="note">Binary file, not shown</div></div>`
   else {
     const n = lineCount(c.text)
     const hl = F.line > 0 && F.line <= n ? `<div class="hl" id="v-hl" style="top:${10 + (F.line - 1) * 19}px"></div>` : ''
     v.innerHTML = `${bar}<div class="vfind" id="v-find" hidden><input type="text" id="f-q" spellcheck="false" autocomplete="off" placeholder="Find"><span id="f-n"></span><button class="btn sm icon ghost" data-v="prev" title="Previous ⇧↩">↑</button><button class="btn sm icon ghost" data-v="next" title="Next ↩">↓</button><button class="btn sm icon ghost" data-v="find-x" title="Close Esc">${ICON.x}</button></div>
-      <div class="vbody"><div class="code">${hl}<div class="fhl" id="v-fhl" hidden></div><div class="ln" id="v-ln">${Array.from({ length: n }, (_, i) => i + 1).join('\n')}</div><textarea id="ed" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off"${canEdit ? '' : ' readonly'}></textarea></div></div>`
-    ed().value = c.text
-    if (hl) v.querySelector('.vbody').scrollTop = Math.max(0, (F.line - 6) * 19)
+      <div class="vbody vmd"><div class="md"></div></div><div class="vbody ved"><div class="code${c.own ? ' prose' : ''}">${hl}<div class="fhl" id="v-fhl" hidden></div><div class="ln" id="v-ln">${Array.from({ length: n }, (_, i) => i + 1).join('\n')}</div><textarea id="ed" spellcheck="false" wrap="${c.own ? 'soft' : 'off'}" autocomplete="off" autocapitalize="off"${c.own ? ` placeholder="${esc(OWN_HINT[c.rel] || '')}"` : ''}${canEdit ? '' : ' readonly'}></textarea></div></div>`
+    ed().value = c.own ? unsaved('own:' + beeId1() + c.own, c.text) : c.text
+    if (read) drawRead()
+    markDirty()
+    if (hl) v.querySelector('.ved').scrollTop = Math.max(0, (F.line - 6) * 19)
   }
+}
+// A Markdown file as it reads, with what was typed since it was opened. The head of a skill is shown as it is written
+function drawRead() { $('#view .vmd .md').innerHTML = renderMd(ed().value.replace(/^---\n([^]*?)\n---\n/, (_, h) => '```\n' + h + '\n```\n'), F.cur.abs && !F.cur.own ? parentOf(F.cur.abs) : '', S.home) }
+function setRead(on) {
+  F.read = on; F.line = 0
+  keep('md-read', on ? 'yes' : 'no')
+  $('#view').classList.toggle('read', on)
+  for (const b of document.querySelectorAll('.vseg button')) b.classList.toggle('on', (b.dataset.v === 'read') === on)
+  if (on) { closeFind(); drawRead() } else ed().focus()
 }
 function markDirty() {
   const d = dirty()
+  if (F.cur && F.cur.own) { const k = 'own:' + beeId1() + F.cur.own; d ? keepText(k, ed().value) : dropText(k) }          // kept over a restart
   if ($('#v-dot')) $('#v-dot').hidden = !d
   if ($('#v-save')) $('#v-save').disabled = !d
   const n = lineCount(ed().value), ln = $('#v-ln')
@@ -538,28 +557,46 @@ function markDirty() {
 async function saveFile(force) {
   const c = F.cur
   if (!c || !dirty()) return
-  const text = ed().value, r = await call('writeFile', ID, c.rel, text, { mtime: c.mtime, force: !!force })
+  const text = ed().value, r = c.own ? await call('ownWrite', ID, c.own, text) && { size: new Blob([text]).size } : await call('writeFile', ID, c.rel, text, { mtime: c.mtime, force: !!force })
   if (!r) return
   if (r.changed) { if (confirm(`${baseOf(c.rel)} was changed on disk since you opened it, probably by the bee.\n\nSave your version over it?`)) return saveFile(true); return }
+  if (c.own) unsaved('own:' + beeId1() + c.own, text)     // what is typed from here on is compared with this
   c.text = text; c.size = r.size; c.mtime = r.mtime
   if ($('#v-sz')) $('#v-sz').textContent = fmtSize(c.size)
   markDirty(); toast('Saved')
   if (typeof loadChanges === 'function' && tab === 'changes') loadChanges(true)
+  if (EMBED && !c.own) parent.postMessage({ hive: 'saved' }, '*')
 }
 // Leaving a file with unsaved edits asks first
-const leaveOk = () => !dirty() || confirm(`Discard the unsaved changes to ${baseOf(F.cur.rel)}?`)
+const leaveOk = () => !dirty() || F.cur.own || confirm(`Discard the unsaved changes to ${baseOf(F.cur.rel)}?`)
 async function openFile(rel, line, quiet) {
-  if (!quiet && F.cur && F.cur.rel !== rel && !leaveOk()) return false
+  const same = F.cur && !F.cur.own && F.cur.rel === rel
+  if (!quiet && !same && !leaveOk()) return false
   if (quiet && dirty()) return false                     // a round ended while you were typing: your text stays
   const r = quiet ? await hive.call('readFile', ID, rel) : await call('readFile', ID, rel)
   if (!r || r.error) { if (quiet) { if (F.sel === rel) F.sel = ''; F.cur = null; renderView() } return false }
-  if (!quiet && F.cur && F.cur.rel === rel && dirty()) { F.line = line || 0; return true }      // same file, edits in progress: keep them
-  const top = quiet && $('#view .vbody') ? $('#view .vbody').scrollTop : 0
+  if (!quiet && same && dirty()) { F.line = line || 0; return true }      // same file, edits in progress: keep them
+  const top = quiet && vbody() ? vbody().scrollTop : 0
   F.sel = rel; F.selDir = false; F.line = line || 0; F.cur = { ...r, rel, outside: /^(\/|~)/.test(rel) }
-  renderView()
-  if (quiet && $('#view .vbody')) $('#view .vbody').scrollTop = top
+  renderView(); tellFile()
+  if (quiet && vbody()) vbody().scrollTop = top
   return true
 }
+// One of the files the app keeps for the bee: its role, a memory, the notes of its project, a skill. key: as beeFiles names them
+const OWN_HINT = { 'SOUL.md': 'You look after the checkout. You write small pull requests, run the tests first, and ask before touching payments.', 'MEMORY.md': '- One line for each thing worth remembering', 'HIVE.md': '- One line for each thing every bee should know', 'PROJECT.md': 'How the project is built, what to watch out for, what is off limits.' }
+async function openOwn(key, quiet) {
+  const same = F.cur && F.cur.own === key
+  if (quiet && dirty()) return
+  if (!quiet && !same && !leaveOk()) return
+  const r = quiet ? await hive.call('ownRead', ID, key) : await call('ownRead', ID, key)
+  if (!r || r.error) { if (quiet && same) { F.cur = null; renderView(); tellFile() } return }
+  if (quiet && same && r.text === F.cur.text) return
+  F.sel = ''; F.line = 0; F.cur = { ...r, rel: r.name }
+  renderView(); renderTree(); tellFile()
+  if (!quiet && !$('#view').classList.contains('read')) { ed().focus(); ed().setSelectionRange(0, 0); vbody().scrollTop = 0 }
+}
+// The panel beside the chat marks the file that is open
+const tellFile = () => { if (EMBED) parent.postMessage({ hive: 'file', rel: tab === 'files' && F.cur && !F.cur.own ? F.cur.rel : '', own: tab === 'files' && F.cur ? F.cur.own || '' : '' }, '*') }
 async function openFiles() {
   if (F.ready) return
   F.ready = true
@@ -591,7 +628,8 @@ async function refreshFiles() {
   if (!F.ready) return
   await loadDir('', true)
   for (const p of [...F.open].sort()) await loadDir(p, true)
-  if (F.cur && !F.cur.outside) { const keep = F.sel, kd = F.selDir; await openFile(F.cur.rel, F.line, true); if (F.cur) { F.sel = keep; F.selDir = kd } }
+  if (F.cur && F.cur.own) await openOwn(F.cur.own, true)
+  else if (F.cur && !F.cur.outside) { const keep = F.sel, kd = F.selDir; await openFile(F.cur.rel, F.line, true); if (F.cur) { F.sel = keep; F.selDir = kd } }
   if (F.input) return
   renderTree()
   if (F.mode === 'search' && F.q.trim()) runSearch()
@@ -613,7 +651,7 @@ function remap(from, to) {
   F.open = new Set([...F.open].map(fix).filter(x => x !== null))
   for (const k of [...F.kids.keys()]) if (fix(k) !== k) F.kids.delete(k)
   if (F.sel) { const s = fix(F.sel); if (s === null) { F.sel = ''; F.selDir = false } else F.sel = s }
-  if (F.cur) { const c = fix(F.cur.rel); if (c === null) { F.cur = null; renderView() } else if (c !== F.cur.rel) { F.cur.rel = c; F.cur.abs = ''; const bar = $('#view .vbar .ell'); if (bar) { bar.textContent = c; bar.title = c } } }
+  if (F.cur && !F.cur.own) { const c = fix(F.cur.rel); if (c === null) { F.cur = null; renderView() } else if (c !== F.cur.rel) { F.cur.rel = c; F.cur.abs = ''; const bar = $('#view .vbar .ell'); if (bar) { bar.textContent = c; bar.title = c } } }
 }
 let committing = false
 async function commitName(ok) {
@@ -641,7 +679,7 @@ async function commitName(ok) {
 }
 async function trashPath(p, isDir) {
   if (!confirm(`Move ${baseOf(p)}${isDir ? ' and everything in it' : ''} to the Trash?`)) return
-  if (F.cur && (F.cur.rel === p || F.cur.rel.startsWith(p + '/')) && dirty() && !confirm(`${baseOf(F.cur.rel)} has unsaved changes. Delete anyway?`)) return
+  if (F.cur && !F.cur.own && (F.cur.rel === p || F.cur.rel.startsWith(p + '/')) && dirty() && !confirm(`${baseOf(F.cur.rel)} has unsaved changes. Delete anyway?`)) return
   if (!(await call('trashPath', ID, p))) return
   remap(p, null)
   await refreshFiles()
@@ -724,14 +762,15 @@ function showHit(step, keepFocus) {
   const left = $('#v-ln').offsetWidth + textWidth(text.slice(start, i)), width = Math.max(4, textWidth(text.slice(start, i + len)) - textWidth(text.slice(start, i)))
   box.hidden = false; box.style.cssText = `top:${10 + row * 19}px;left:${left}px;width:${width}px`
   $('#f-n').textContent = `${FIND.at + 1} of ${n}${n >= 5000 ? '+' : ''}`
-  const body = $('#view .vbody')
+  const body = $('#view .ved')
   if (10 + row * 19 < body.scrollTop + 30 || 10 + row * 19 > body.scrollTop + body.clientHeight - 50) body.scrollTop = Math.max(0, row * 19 - body.clientHeight / 3)
   if (left < body.scrollLeft + 60 || left + width > body.scrollLeft + body.clientWidth - 20) body.scrollLeft = Math.max(0, left - body.clientWidth / 2)
   ed().setSelectionRange(i, i + len)
   if (!keepFocus) $('#f-q').focus()
 }
 function openFind() {
-  if (!F.cur || F.cur.kind !== 'text' || !ed()) return
+  if (!F.cur || F.cur.kind !== 'text' || F.cur.own || !ed()) return          // what the app keeps is prose with long lines, where a hit has no fixed place
+  if ($('#view').classList.contains('read')) setRead(false)
   const sel = ed().value.slice(ed().selectionStart, ed().selectionEnd)
   $('#v-find').hidden = false
   if (sel && !sel.includes('\n') && sel.length < 200) $('#f-q').value = sel
@@ -744,7 +783,8 @@ $('#view').addEventListener('click', e => {
   if (!b || !F.cur) return
   const k = b.dataset.v
   if (k === 'back') setTab('chat')
-  else if (k === 'reveal') call('revealPath', ID, F.cur.rel)
+  else if (k === 'reveal') F.cur.own ? call('ownReveal', ID, F.cur.own) : call('revealPath', ID, F.cur.rel)
+  else if (k === 'read' || k === 'edit') setRead(k === 'read')
   else if (k === 'save') saveFile()
   else if (k === 'find') ($('#v-find').hidden ? openFind() : closeFind())
   else if (k === 'next') showHit(1)
@@ -1054,10 +1094,10 @@ document.addEventListener('keydown', e => {
 })
 
 // Arriving from the Files page: show that file, selected in the tree when it lies in the folder
-async function openFromOutside(p) {
+async function openFromOutside(p, line = 0) {
   const l = await hive.call('locate', ID, [p]), hit = Array.isArray(l) && l[0]
   if (!hit) return toast('That file is no longer there', 'err')
-  if (hit.rel != null) return showPath(hit.rel, hit.dir, 0)
+  if (hit.rel != null) return showPath(hit.rel, hit.dir, line)
   setTab('files', EMBED); await openFile(hit.abs); renderTree()
 }
 
@@ -1315,14 +1355,20 @@ async function boot() {
   if (EMBED) window.addEventListener('message', e => {
     const d = e.data || {}
     if (e.source !== parent || d.hive !== 'show') return
+    if (typeof d.beside === 'boolean') return document.body.classList.toggle('beside', d.beside)
     if (d.diff) diffAt = d.diff
-    if (d.tab) setTab(TABS.includes(d.tab) ? d.tab : 'chat', !!d.file)
+    if (typeof d.scope === 'string') setScope(d.scope)
+    if (d.moved) { remap(d.moved[0], d.moved[1]); refreshFiles(); tellFile() }
+    if (d.own) { setTab('files', true); openOwn(d.own) }
+    if (d.pr) newPr().then(ok => ok && loadChanges())
+    if (d.at) putText((input.value.trim() ? input.value.replace(/\s*$/, ' ') : '') + `@${d.at} `)
+    if (d.tab && !d.own) setTab(TABS.includes(d.tab) ? d.tab : 'chat', !!d.file)
     if (d.find) findInChat(d.find)
     if (d.term) showTerm(true, d.term === 'teams' ? d.term : '')
     if (d.make) { setTab('files'); startNew('file') }
-    if (d.file) openFromOutside(d.file)
+    if (d.file) openFromOutside(d.file, d.line)
     if (d.text) putText(d.text)
-    if (d.focus && !d.file && !d.find && !d.term && !d.make && tab === 'chat' && !$('#asks .ask1')) input.focus()
+    if (d.focus && !d.file && !d.own && !d.find && !d.term && !d.make && tab === 'chat' && !$('#asks .ask1')) input.focus()
   })
   if (EMBED) parent.postMessage({ hive: 'up' }, '*')
   hive.on('tab', t => setTab(TABS.includes(t) ? t : 'chat'))

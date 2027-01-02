@@ -1499,14 +1499,24 @@ fs.rmSync(tmp, { recursive: true, force: true })
     // a workspace: a branch in a folder of its own, set up, and removed with its branch kept
     const w = await desk.spaceNew({ project: 'p1', name: 'Dark mode', bee: 'b1', first: 'Start' }), sp = S.spaces[0], c9 = anyId(w.chat); await new Promise(r => setTimeout(r, 50))
     eq([sp.branch, sp.base, fs.existsSync(path.join(sp.path, 'a.txt')), fs.existsSync(path.join(sp.path, 'ready')), c9.workspace, ran[ran.length - 1].prompt], ['dark-mode', 'main', true, true, sp.path, 'Start'])
-    eq(desk.spaceInfo(sp.id), { dirty: true, ahead: 0 }); assert.throws(() => desk.spaceRemove(sp.id), /working in it/); busy.clear(); c9.limit = { until: Date.now() + 1e6, auto: true }; desk.spaceRemove(sp.id); eq([c9.limit, c9.status, c9.carry], [undefined, 'stopped', 'told'])
+    eq(desk.spaceInfo(sp.id), { dirty: true, ahead: 0, kept: false }); assert.throws(() => desk.spaceRemove(sp.id), /working in it/); busy.clear(); c9.limit = { until: Date.now() + 1e6, auto: true }; desk.spaceRemove(sp.id); eq([c9.limit, c9.status, c9.carry], [undefined, 'stopped', 'told'])
     eq([fs.existsSync(sp.path), S.spaces, c9.workspace, g('branch', '--list', 'dark-mode').trim()], [false, [], dir, 'dark-mode']); await assert.rejects(desk.spaceNew({ project: 'p1', name: 'x', bee: 'b1', branch: '--bad' }), /branch name/)
     // the branch is behind its origin: a workspace starts from the origin. One with commits of its own starts from itself
     { const far = path.join(root, 'far.git'), other = path.join(root, 'other-clone'); execFileSync('git', ['init', '--bare', '-b', 'main', far], { stdio: 'ignore' }); g('remote', 'add', 'origin', far); g('push', '-q', '-u', 'origin', 'main')
       execFileSync('git', ['clone', '-q', far, other], { stdio: 'ignore' }); const o = (...a) => execFileSync('git', a, { cwd: other, stdio: 'ignore' }); o('config', 'user.email', 't@t'); o('config', 'user.name', 't'); fs.writeFileSync(path.join(other, 'new.txt'), 'x'); o('add', '.'); o('commit', '-m', 'second'); o('push', '-q')
       await desk.spaceNew({ project: 'p1', name: 'From far', bee: 'b1' }); const s1 = S.spaces.at(-1); eq([s1.base, fs.existsSync(path.join(s1.path, 'new.txt'))], ['origin/main', true])
       g('commit', '--allow-empty', '-m', 'mine'); await desk.spaceNew({ project: 'p1', name: 'From here', bee: 'b1', base: 'main' }); const s2 = S.spaces.at(-1); eq([s2.base, fs.existsSync(path.join(s2.path, 'new.txt'))], ['main', false])
-      busy.clear(); await new Promise(r => setTimeout(r, 50)); for (const s of [s1, s2]) desk.spaceRemove(s.id); g('remote', 'remove', 'origin') }
+      busy.clear(); await new Promise(r => setTimeout(r, 50)); for (const s of [s1, s2]) desk.spaceRemove(s.id)
+      // a branch that is there already: from the server it is checked out and followed; one that is open somewhere brings its folder along, and that folder is left alone
+      o('switch', '-c', 'feature/pay'); fs.writeFileSync(path.join(other, 'pay.txt'), 'x'); o('add', '.'); o('commit', '-m', 'pay'); o('push', '-q', '-u', 'origin', 'feature/pay'); g('fetch', '-q')
+      const made = await desk.spaceNew({ project: 'p1', bee: 'b1', have: 'origin/feature/pay' }), s3 = S.spaces.at(-1), at = (...a) => execFileSync('git', a, { cwd: s3.path, encoding: 'utf8' }).trim()
+      eq([s3.name, s3.branch, s3.base, s3.kept, fs.existsSync(path.join(s3.path, 'pay.txt')), at('rev-parse', '--abbrev-ref', '@{u}')], ['feature/pay', 'feature/pay', 'origin/main', undefined, true, 'origin/feature/pay'])
+      eq([await desk.spaceNew({ project: 'p1', bee: 'b1', have: 'feature/pay' }), S.spaces.length], [{ id: made.id, chat: made.chat, was: true }, 1])
+      await assert.rejects(desk.spaceNew({ project: 'p1', bee: 'b1', have: 'main' }), /main folder is on main/); await assert.rejects(desk.spaceNew({ project: 'p1', bee: 'b1', have: 'nope' }), /not there/)
+      await desk.spaceNew({ project: 'p1', bee: 'b1', name: 'Next', base: 'origin/feature/pay' }); const s4 = S.spaces.at(-1); eq([s4.base, fs.existsSync(path.join(s4.path, 'pay.txt')), core.tryGit(s4.path, ['rev-parse', '--abbrev-ref', '@{u}'])], ['origin/feature/pay', true, null])
+      const hand = path.join(root, 'by hand'); g('worktree', 'add', '-q', '-b', '手工', hand); await desk.spaceNew({ project: 'p1', bee: 'b1', have: '手工' }); const s5 = S.spaces.at(-1); fs.writeFileSync(path.join(hand, 'mine.txt'), 'x'); eq([s5.kept, fs.realpathSync(s5.path), desk.spaceInfo(s5.id)], [true, fs.realpathSync(hand), { dirty: false, ahead: 1, kept: true }])
+      busy.clear(); await new Promise(r => setTimeout(r, 50)); for (const s of [s3, s4, s5]) desk.spaceRemove(s.id); eq([fs.existsSync(s3.path), fs.existsSync(path.join(hand, 'mine.txt')), g('branch', '--list', 'feature/pay').trim()], [false, true, 'feature/pay'])
+      g('worktree', 'remove', '--force', hand); g('remote', 'remove', 'origin') }
     eq(desk.latest([{ name: 'test', workflowName: 'CI', startedAt: '2027-01-01T10:00:00Z', conclusion: 'CANCELLED' }, { name: 'test', workflowName: 'CI', startedAt: '2027-01-01T11:00:00Z', conclusion: 'SUCCESS' }, { name: 'test', workflowName: 'Docs', conclusion: 'FAILURE' }, { context: 'deploy', state: 'PENDING' }]).map(c => c.conclusion || c.state), ['SUCCESS', 'FAILURE', 'PENDING'])
     // a bee from another agent's folder
     fs.mkdirSync(path.join(root, 'other/skills/tea'), { recursive: true }); fs.writeFileSync(path.join(root, 'other/SOUL.md'), '# Teabot\nYou make tea.'); fs.writeFileSync(path.join(root, 'other/skills/tea/SKILL.md'), '---\nname: tea\n---\nx')
@@ -1514,5 +1524,31 @@ fs.rmSync(tmp, { recursive: true, force: true })
     desk.gone(A); eq([S.autos.length, S.tasks.some(t => t.bee === 'b1')], [0, false])
     fs.rmSync(root, { recursive: true, force: true })
   }
-  tests().then(wikiTests).then(acpTests).then(() => console.log('ok'), e => { console.error(e); process.exit(1) })
+  // What the Changes tab shows and does, against a server in a folder beside it
+  async function gitTests() {
+    const gits = require('./git'), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hive-git-'))), far = path.join(root, 'far.git'), a = path.join(root, 'a'), b = path.join(root, 'b'), sh = (cwd, ...x) => execFileSync('git', x, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const put = (d, f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t) }, me = d => { sh(d, 'config', 'user.email', 't@t'); sh(d, 'config', 'user.name', 't') }, save = (d, m) => { sh(d, 'add', '-A'); sh(d, 'commit', '-q', '-m', m) }, sha = (d, r = 'HEAD') => sh(d, 'rev-parse', r)
+    eq(['you/shop', 'git clone https://x.y/shop.git', ' git@h.com:you/shop.git/ '].map(gits.linkOf), ['https://github.com/you/shop.git', 'https://x.y/shop.git', 'git@h.com:you/shop.git']); eq(['https://x.y/shop.git', 'git@h.com:shop', '/a/b.git/'].map(gits.nameIn), ['shop', 'shop', 'b'])
+    fs.mkdirSync(a); await gits.init(a); me(a); put(a, 'src/one.txt', '1\n2\n3\n4\n5\n6\n'); put(a, '图.txt', 'x\n'); save(a, 'first')
+    eq(await gits.where(a, 'main', ''), { up: '', upAhead: 0, upBehind: 0, base: '', ahead: 0, behind: 0, log: [{ id: sha(a), short: sh(a, 'rev-parse', '--short', 'HEAD'), subject: 'first', t: +sh(a, 'log', '-1', '--format=%ct') * 1000 }] })
+    await assert.rejects(gits.push(a), /no server/); execFileSync('git', ['init', '-q', '--bare', '-b', 'main', far]); sh(a, 'remote', 'add', 'origin', far); eq(await gits.push(a), { branch: 'main', to: 'origin' })
+    const said = []; await gits.clone(far, b, (...x) => said.push(x)).done; me(b); eq(sha(b), sha(a)); await assert.rejects(gits.clone(path.join(root, 'nope'), path.join(root, 'c'), () => {}).done, /no repository|No such|does not exist/i); eq(fs.existsSync(path.join(root, 'c')), false)
+    { const srv = require('net').createServer(() => {}).listen(0, '127.0.0.1'); await new Promise(r => srv.once('listening', r)); const j = gits.clone(`http://127.0.0.1:${srv.address().port}/x.git`, path.join(root, 'c'), () => {}); setTimeout(j.stop, 400); await assert.rejects(j.done, e => e.stopped); eq(fs.existsSync(path.join(root, 'c')), false); srv.close() }          // a server that never answers
+    // a branch: two commits of its own, and something not committed
+    await gits.switchTo(a, 'pay', true); await assert.rejects(gits.switchTo(a, '-x', true), /not a name/); put(a, 'src/one.txt', '1\n2\n3\n4\n5\n6\n7\n'); save(a, 'seven'); fs.renameSync(path.join(a, 'src/one.txt'), path.join(a, 'src/two 二.txt')); save(a, 'rename'); put(a, '图.txt', 'y\n'); put(a, 'new.txt', 'n\n')
+    const at = await gits.where(a, 'pay', ''), snap = core.snapshot(a, path.join(root, 'ix')), head = sha(a), show = async scope => (await gits.diffOf(a, ...(x => [x.from, x.to])(await gits.span(a, scope, { head, snap, base: at.base })))).files.sort((x, y) => (x.file < y.file ? -1 : 1))
+    eq([at.up, at.base, at.ahead, at.behind, at.log.map(c => c.subject)], ['', 'origin/main', 2, 0, ['rename', 'seven']])
+    eq(await show(''), [{ st: 'A', file: 'new.txt', add: 1, del: 0, binary: false }, { st: 'M', file: '图.txt', add: 1, del: 1, binary: false }])
+    eq(await show('all'), [{ st: 'A', file: 'new.txt', add: 1, del: 0, binary: false }, { st: 'R', file: 'src/two 二.txt', was: 'src/one.txt', add: 1, del: 0, binary: false }, { st: 'M', file: '图.txt', add: 1, del: 1, binary: false }].sort((x, y) => (x.file < y.file ? -1 : 1)))
+    eq(await show(at.log[1].id), [{ st: 'M', file: 'src/one.txt', add: 1, del: 0, binary: false }]); eq((await show(sha(a, 'main'))).length, 2)          // the very first commit has nothing before it
+    // one file back: a changed one, a new one (for the Trash), a renamed one
+    eq([await gits.back(a, '图.txt'), fs.readFileSync(path.join(a, '图.txt'), 'utf8')], ['', 'x\n']); eq([await gits.back(a, 'new.txt'), fs.existsSync(path.join(a, 'new.txt'))], [path.join(a, 'new.txt'), true]); await assert.rejects(gits.back(a, '../b/图.txt'), /Not a file/); await assert.rejects(gits.back(a, '.git/config'), /Not a file/)
+    fs.rmSync(path.join(a, 'new.txt')); sh(a, 'mv', '图.txt', 'map.txt'); const left = await gits.back(a, 'map.txt', '图.txt'); eq([left, fs.existsSync(path.join(a, '图.txt'))], [path.join(a, 'map.txt'), true]); fs.rmSync(left); eq(sh(a, 'status', '--porcelain'), '')
+    // the other side goes on: behind, pulled, and a push that comes too late
+    await gits.push(a); eq((await gits.where(a, 'pay', '')).up, 'origin/pay'); put(b, 'b.txt', 'b'); save(b, 'from b'); await gits.push(b); await gits.switchTo(a, 'main'); await gits.fetch(a); eq((({ upBehind, upAhead }) => [upBehind, upAhead])(await gits.where(a, 'main', '')), [1, 0]); await gits.pull(a); eq(sha(a), sha(b))
+    put(b, 'b.txt', 'b2'); save(b, 'again'); await gits.push(b); put(a, 'a.txt', 'a'); save(a, 'late'); await assert.rejects(gits.push(a), /Pull first/); await assert.rejects(gits.pull(a), /Both sides/)
+    sh(a, 'worktree', 'add', '-q', path.join(root, 'w'), 'pay'); await gits.fetch(a, true); const l = await gits.refs(a); eq(l.map(x => [x.ref, x.name, x.remote, x.at]).sort(), [['main', 'main', '', a], ['origin/main', 'main', 'origin', ''], ['origin/pay', 'pay', 'origin', ''], ['pay', 'pay', '', path.join(root, 'w')]].sort())
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+  tests().then(gitTests).then(wikiTests).then(acpTests).then(() => console.log('ok'), e => { console.error(e); process.exit(1) })
 }

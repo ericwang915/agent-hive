@@ -2,7 +2,7 @@
 // in a conversation, workspaces and pull requests. main.js hands in what it owns (h) and calls the hooks at the bottom
 'use strict'
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
-const bt = require('./beetools'), core = require('./core'), garden = require('./garden'), layers = require('./layers'), evs = require('./events')
+const bt = require('./beetools'), gits = require('./git'), core = require('./core'), garden = require('./garden'), layers = require('./layers'), evs = require('./events')
 const { titleFrom, chatAt } = require('./common')
 const { git, tryGit, repoInfo, headOf, lastDue } = core
 
@@ -446,35 +446,62 @@ module.exports = h => {
     const far = `origin/${b}`
     return tryGit(top, ['merge-base', '--is-ancestor', b, far]) !== null && tryGit(top, ['rev-list', '--count', `${b}..${far}`]) !== '0' ? far : b
   }
+  const slugOf = (...names) => { for (const n of names) { const s = core.slug(n); if (s !== 'bee' || /bee/i.test(n)) return s.slice(0, 50) } return 'work-' + uid(2) }          // a name without a Latin letter gives no slug
+  const placeFor = (top, slug) => { let dir = path.join(path.dirname(top), '.hive-worktrees', `${path.basename(top)}-${slug}`), n = 2; while (fs.existsSync(dir)) dir = dir.replace(/(-\d+)?$/, '-' + n++); fs.mkdirSync(path.dirname(dir), { recursive: true }); return dir }
+  const samePath = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b) } catch { return false } }
+  // A workspace on a branch that is there already, on this Mac or on the server. One that is open in a folder of its own brings that folder along, and it is left there when the workspace goes
+  async function spaceHave(p, info, bee, o) {
+    tryGit(info.top, ['worktree', 'prune'])
+    const all = await gits.refs(info.top), r = all.find(x => x.ref === o.have)
+    if (!r) throw new Error('That branch is not there any more')
+    const mine = all.find(x => !x.remote && x.name === r.name), at = mine && mine.at, dup = at && S().spaces.find(x => samePath(x.path, at))
+    if (dup) { const c = S().chats.filter(x => x.space === dup.id).sort((x, y) => chatAt(y) - chatAt(x))[0] || spaceChat(dup, bee, dup.name); return { id: dup.id, chat: c.id, was: true } }
+    if (at && samePath(at, info.top)) throw new Error(`The main folder is on ${r.name}. Work there, or start a new branch from it`)
+    const name = cut(o.name, 60) || cut(r.name, 60), dir = at || placeFor(info.top, slugOf(r.name, name))
+    if (!at) {
+      await h.pexec('git', ['worktree', 'add', ...(mine ? [dir, r.name] : ['--track', '-b', r.name, dir, r.ref])], info.top)
+      // one that is only behind the server goes on from there
+      const far = mine && tryGit(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+      if (far) { const i = far.indexOf('/'); try { await h.pexec('git', ['fetch', far.slice(0, i), far.slice(i + 1)], dir, 20000) } catch {} tryGit(dir, ['merge', '--ff-only', far]) }
+    }
+    return spaceMade(p, bee, o, { name, branch: r.name, path: dir, base: await gits.baseOf(info.top, r.name), ...(at ? { kept: true } : {}) }, at ? `A workspace in ${at}, where ${r.name} was open already` : `New workspace on the branch ${r.name}${mine ? '' : `, from ${r.ref}`}`)
+  }
+  function spaceMade(p, bee, o, x, say) {
+    const s = { id: 'w' + uid(), project: p.id, ...x, createdAt: Date.now() }
+    S().spaces.push(s); spacesPush()
+    const c = spaceChat(s, bee, s.name)
+    h.log(c, { role: 'system', text: say })
+    s.todo = { chat: c.id, first: String(o.first || '').trim() }
+    spaceUp(s)
+    return { id: s.id, chat: c.id }
+  }
   async function spaceNew(o) {
-    const p = h.needProject(o.project), info = repoInfo(p.path), bee = o.bee ? h.byId(o.bee) : null, name = cut(o.name, 60)
+    const p = h.needProject(o.project), info = repoInfo(p.path), bee = o.bee ? h.byId(o.bee) : null, name = cut(o.name, 60), ok = (b, known) => core.validBranch(b) || (known ? has(b) || !!tryGit(info.top, ['rev-parse', '--verify', '-q', 'refs/remotes/' + b]) : tryGit(info.top, ['check-ref-format', '--branch', b]) === b)
     if (!info) throw new Error('This project is not a git repo, so it has only its one folder')
     if (!headOf(info.top)) throw new Error('The repo has no commits yet. Commit once first')
-    if (!name) throw new Error('Give the workspace a name')
     if (!bee) throw new Error('Pick the bee that works in it')
-    const slug = (core.slug(name) === 'bee' && !/bee/i.test(name) ? 'work-' + uid(2) : core.slug(name)).slice(0, 50)
-    let branch = String(o.branch || '').trim() || slug, dir = path.join(path.dirname(info.top), '.hive-worktrees', `${path.basename(info.top)}-${slug}`), n = 2
-    if (!core.validBranch(branch)) throw new Error('That branch name cannot be used')
-    const base = String(o.base || '').trim()
-    if (base && !core.validBranch(base)) throw new Error('That base branch cannot be used')
-    while (fs.existsSync(dir)) dir = dir.replace(/(-\d+)?$/, '-' + n++)
+    if (o.have) return spaceHave(p, info, bee, o)
+    if (!name) throw new Error('Give the workspace a name')
+    const slug = slugOf(name)
+    let branch = String(o.branch || '').trim() || slug
     const has = b => !!tryGit(info.top, ['rev-parse', '--verify', '-q', 'refs/heads/' + b])
+    if (!ok(branch)) throw new Error('That branch name cannot be used')
+    const base = String(o.base || '').trim()
+    if (base && !ok(base, true)) throw new Error('That base branch cannot be used')
     const link = o.link && o.link.number ? { kind: o.link.kind === 'pr' ? 'pr' : 'issue', number: +o.link.number, title: cut(o.link.title, 200), url: /^https:\/\//.test(o.link.url) ? String(o.link.url).slice(0, 300) : '' } : undefined
-    fs.mkdirSync(path.dirname(dir), { recursive: true })
+    const dir = placeFor(info.top, slug)
     tryGit(info.top, ['worktree', 'prune'])
     let from = 'HEAD', off = ''
     if (link && link.kind === 'pr') { await h.pexec('git', ['fetch', 'origin', `pull/${link.number}/head`], info.top); from = 'FETCH_HEAD'; if (!o.branch) branch = `pr-${link.number}` }
     else if (!base || has(base)) { const b = base || tryGit(info.top, ['symbolic-ref', '--short', '-q', 'HEAD']); if (b) from = off = await fresh(info.top, b) }
-    else { from = off = base; if (!tryGit(info.top, ['rev-parse', '--verify', '-q', base])) { await h.pexec('git', ['fetch', 'origin', base], info.top); from = 'FETCH_HEAD'; off = `origin/${base}` } }
+    else {
+      const srv = (tryGit(info.top, ['remote']) || '').split('\n').find(r => r && base.startsWith(r + '/')), there = srv && base.slice(srv.length + 1)
+      if (there) try { await h.pexec('git', ['fetch', srv, `+refs/heads/${there}:refs/remotes/${base}`], info.top, 20000) } catch {}          // as it is there now; offline, as it was last seen
+      from = off = base; if (!tryGit(info.top, ['rev-parse', '--verify', '-q', base])) { await h.pexec('git', ['fetch', 'origin', base], info.top); from = 'FETCH_HEAD'; off = `origin/${base}` }
+    }
     if (has(branch)) { if (o.branch && !link) from = ''; else { let k = 2; while (has(`${branch}-${k}`)) k++; branch = `${branch}-${k}` } }
-    await h.pexec('git', from ? ['worktree', 'add', '-b', branch, dir, from] : ['worktree', 'add', dir, branch], info.top)
-    const s = { id: 'w' + uid(), project: p.id, name, branch, path: dir, base: off || tryGit(info.top, ['symbolic-ref', '--short', '-q', 'HEAD']) || '', createdAt: Date.now(), ...(link ? { link } : {}) }
-    S().spaces.push(s); spacesPush()
-    const c = spaceChat(s, bee, name)
-    h.log(c, { role: 'system', text: `New workspace on the branch ${branch}${/^origin\//.test(off) && from ? `, from ${off} as it is now` : ''}` })
-    s.todo = { chat: c.id, first: String(o.first || '').trim() }
-    spaceUp(s)
-    return { id: s.id, chat: c.id }
+    await h.pexec('git', from ? ['worktree', 'add', '--no-track', '-b', branch, dir, from] : ['worktree', 'add', dir, branch], info.top)
+    return spaceMade(p, bee, o, { name, branch, path: dir, base: off || tryGit(info.top, ['symbolic-ref', '--short', '-q', 'HEAD']) || '', ...(link ? { link } : {}) }, `New workspace on the branch ${branch}${/^origin\//.test(off) && from ? `, from ${off} as it is now` : ''}`)
   }
   // The project's setup command, then the first message. todo is kept until both are done, so that quitting in between loses neither
   const upping = new Set()
@@ -497,16 +524,16 @@ module.exports = h => {
   }
   const spaceDirty = s => { if (!fs.existsSync(s.path)) return false; const r = tryGit(s.path, ['status', '--porcelain']); return r === null || !!r }          // git cannot tell: say it has something to lose
   const spaceAhead = s => (s.base ? +(tryGit(s.path, ['rev-list', '--count', `${s.base}..HEAD`]) || 0) : 0)
-  function spaceInfo(id) { const s = spaceById(id); return { dirty: spaceDirty(s), ahead: spaceAhead(s) } }
+  function spaceInfo(id) { const s = spaceById(id); return { dirty: !s.kept && spaceDirty(s), ahead: spaceAhead(s), kept: !!s.kept } }
   function spaceRemove(id) {
     const s = spaceById(id), p = S().projects.find(x => x.id === s.project), mine = S().chats.filter(c => c.space === s.id)
     if (mine.some(c => h.busy(c.id))) throw new Error('A bee is working in it. Stop it first')
     if (upping.has(s.id)) throw new Error('Its setup command is still running. Wait until it is done')
     for (const c of mine) if (c.status === 'sleeping' || (c.queue || []).length || (c.limit && c.limit.until)) h.actions.stop(c)      // what was to go on in this folder does not go on in another
     const top = p && (repoInfo(p.path) || {}).top
-    if (top) { try { git(top, ['worktree', 'remove', '--force', s.path]) } catch { fs.rmSync(s.path, { recursive: true, force: true }); tryGit(top, ['worktree', 'prune']) } }
+    if (top && !s.kept) { try { git(top, ['worktree', 'remove', '--force', s.path]) } catch { fs.rmSync(s.path, { recursive: true, force: true }); tryGit(top, ['worktree', 'prune']) } }
     // its chats stay to be read, and go on in the bee's own folder; the branch is kept
-    for (const c of mine) { for (const k of ['space', 'workspace', 'changes']) delete c[k]; h.newStart(c); h.log(c, { role: 'system', text: `The workspace ${s.name} was removed; its branch ${s.branch} is kept. This chat goes on in ${h.beeFor(c).task}` }) }
+    for (const c of mine) { for (const k of ['space', 'workspace', 'changes']) delete c[k]; h.newStart(c); h.log(c, { role: 'system', text: `The workspace ${s.name} was removed; its branch ${s.branch}${s.kept ? ` and the folder ${s.path} are` : ' is'} kept. This chat goes on in ${h.beeFor(c).task}` }) }
     S().spaces = S().spaces.filter(x => x !== s); spacesPush(); h.push()
   }
   function spaceRename(id, name) { const s = spaceById(id); s.name = cut(name, 60) || s.name; spacesPush() }

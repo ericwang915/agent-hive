@@ -2,11 +2,13 @@
 'use strict'
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms) } }
 // beeId is the bee whose page is open (the panel is about it), chatId the chat in front: the bee's own id for its Home Chat, else one of its other chats
-let beeId = '', chatId = '', splitId = '', beeFrom = '', beeTabs = [], beeTab = 'home', projId = '', panelOpen = true, soulEdit = null
+let beeId = '', chatId = '', splitId = '', beeFrom = '', beeTabs = [], beeTab = 'home', projId = '', panelOpen = true
 try { panelOpen = localStorage.getItem('bee-panel') !== '0'; beeTab = localStorage.getItem('bee-tab') || 'home'; beeTabs = JSON.parse(localStorage.getItem('bee-tabs') || '[]') } catch {}
 const PROJECT_KEY = /^p[0-9a-f]{12}$/
 const projById = id => (S.projects || []).find(p => p.id === id)
 const projOf = a => (S.projects || []).find(p => p.path === a.workspace)
+// A chat in a workspace is about the project of that workspace, whatever its bee works on otherwise
+const projHere = a => { const c = chatById(chatId), sp = c && c.space && (c.bee || c.id) === a.id && spaceById(c.space); return (sp && projById(sp.project)) || projOf(a) }
 const beesIn = p => S.agents.filter(a => a.workspace === p.path)
 const chatById = id => byId(id) || (S.chats || []).find(c => c.id === id)
 const chatsOf = a => (S.chats || []).filter(c => c.bee === a.id)
@@ -34,15 +36,16 @@ function warmFrames() {
   const next = S.agents.map(a => beeLast[a.id] || a.id).sort((x, y) => chatAt(chatById(y)) - chatAt(chatById(x))).find(id => !frames.has(id))
   if (next && frames.size < FRAMES - 2) { warmFrame(next); setTimeout(() => requestIdleCallback(warmFrames), 500) }
 }
+const later = o => ({ text: o.text, term: o.term, make: o.make, own: o.own, scope: o.scope, pr: o.pr, at: o.at, moved: o.moved, line: o.line })          // what the address of the frame has no room for
 function showFrame(id, o) {
   const box = $('#bee-chat'), say = m => (f._up ? f.contentWindow.postMessage({ hive: 'show', ...m }, '*') : (f._say = [...(f._say || []), m]))          // one that is still loading hears it when it is up
   let f = frames.get(id)
-  if (f) { frames.delete(id); say({ focus: true, tab: o.tab, find: o.find, file: o.file, text: o.text, diff: o.diff, term: o.term, make: o.make }) }
+  if (f) { frames.delete(id); say({ focus: true, tab: o.tab, find: o.find, file: o.file, diff: o.diff, ...later(o) }) }
   else {
     f = document.createElement('iframe')
     const q = new URLSearchParams({ id, embed: '1' })
-    for (const k of ['tab', 'find', 'file', 'diff']) if (o[k]) q.set(k, o[k])
-    if (o.text || o.term || o.make) say({ text: o.text, term: o.term, make: o.make })
+    for (const k of ['tab', 'find', 'file', 'diff']) if (o[k] && !(k === 'tab' && o.own)) q.set(k, o[k])
+    if (Object.values(later(o)).some(x => x !== undefined)) say(later(o))
     f.src = 'chat.html?' + q
     box.appendChild(f)
   }
@@ -76,14 +79,19 @@ function splitMenu(f) {
     more.length && { head: 'Open beside this one' }, ...more.map(c => ({ label: chatName(c) === 'Home' ? c.name : chatName(c), icon: beeFace(c, 16), run: () => splitWith(c.id) })),
   ])
 }
-function dropFrame(id) { const f = frames.get(id); if (f) { frames.delete(id); f.remove() } }
+// With the Changes tab open beside it, a chat's own page of changes leaves the commit message to the panel
+function tellBeside() { for (const [k, f] of frames) { const on = k === chatId && beeTab === 'changes' && panelOn(); if (f._up && !!f._beside !== on) { f._beside = on; f.contentWindow.postMessage({ hive: 'show', beside: on }, '*') } } }
+const fileAt = new Map()          // the file each chat has open, to mark it in the list
+function dropFrame(id) { const f = frames.get(id); if (f) { frames.delete(id); fileAt.delete(id); f.remove() } }
 const reloadFrames = () => { const id = chatId, two = splitId; for (const k of [...frames.keys()]) dropFrame(k); if (view === 'bee' && chatById(id)) { showFrame(id, {}); if (two) { splitId = two; showFrame(two, {}) } } }
 window.addEventListener('message', e => {
   const d = e.data || {}, from = [...frames].find(([, f]) => e.source === f.contentWindow)
   if (!from) return
   if (d.hive === 'open' && chatById(String(d.id))) openBee(String(d.id), { text: typeof d.text === 'string' ? d.text.slice(0, 200000) : '' })
-  if (d.hive === 'up') { const f = from[1]; f._up = true; for (const m of f._say || []) f.contentWindow.postMessage({ hive: 'show', ...m }, '*'); delete f._say }
+  if (d.hive === 'up') { const f = from[1]; f._up = true; for (const m of f._say || []) f.contentWindow.postMessage({ hive: 'show', ...m }, '*'); delete f._say; f._beside = false; tellBeside() }
   if (d.hive === 'panel') togglePanel()
+  if (d.hive === 'file') { fileAt.set(from[0], d.own ? 'own:' + d.own : String(d.rel || '')); if (view === 'bee' && beeTab === 'files' && from[0] === chatId) renderBee() }
+  if (d.hive === 'saved' && view === 'bee' && ['files', 'changes'].includes(beeTab) && from[0] === chatId) loadBeeChanges(true)
   if (d.hive === 'split') splitMenu(from[1])
   if (d.hive === 'key' && /^(?:[kjnti1-9]|[TA])$/.test(d.key)) { window.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, metaKey: true, shiftKey: !!d.shift, bubbles: true })) }
 })
@@ -102,7 +110,8 @@ function openBee(id, o = {}) {
   const c = chatById(id), bee = c && beeOfChat(c)
   if (!bee && (o.tries || 0) < 30) return void setTimeout(() => openBee(id, { ...o, tries: (o.tries || 0) + 1 }), 50)          // just made: the news of it is on its way
   if (!bee) return toast('No longer exists')
-  if (beeId !== bee.id) { soulEdit = null; fileOpen = null; tree = null; if (memEdit === beeId) memEdit = null }
+  if (beeId !== bee.id) { if (memEdit === beeId) memEdit = null }
+  if (chatId !== id) { FS = null; if (beeTab === 'project' && beeFrom !== 'project') beeTab = 'files' }          // a bee from the list shows its own folder; the project is for who comes from the projects
   beeId = bee.id; chatId = id; beeLast[bee.id] = id
   if (c.hand && !o.tab) { beeTab = 'browser'; panelOpen = true }
   if (splitId === id) splitId = ''
@@ -146,22 +155,26 @@ function renderBee() {
   if (!a) { dropFrame(chatId); beeId = chatId = ''; return show('hive') }
   if (!chatById(chatId)) { dropFrame(chatId); return openBee(beeId) }          // the chat was deleted: back to the Home Chat
   if (!(R.open && R.wide)) for (const c of [chatById(chatId), splitId && chatById(splitId)]) if (c && chatFresh(c)) { chatSeen[c.id] = Date.now(); saveChats() }
-  if (a.keeper && !KEEPER_TABS.includes(beeTab)) beeTab = 'home'
+  if (!tabsOf(a).includes(beeTab)) beeTab = beeTab === 'project' && !a.keeper ? 'files' : 'home'
   laySplit()
   renderStrip()
   $('#bee-panel').hidden = !panelOn()
+  tellBeside()
   $('#bee-panel').classList.toggle('web', beeTab === 'browser' && Web.has(chatId))
-  if (!panelOn() || soulEdit !== null || (memEdit && $('#bee-body #mem-text')) || $('#bee-body :is(#task-new, #bc-msg):focus')) return renderBeeHead(a)      // text being written is left alone
+  if (!panelOn() || (memEdit && $('#bee-body #mem-text')) || $('#bee-body :is(#task-new, #bc-msg, #bc-q, #bf-q):focus')) return renderBeeHead(a)      // text being written is left alone
   renderBeeHead(a)
   if (beeTab === 'files') loadBeeFiles()
-  if (beeTab === 'changes') loadBeeChanges()
+  if (beeTab === 'changes' || beeTab === 'files') loadBeeChanges()
   setHtml($('#bee-body'), beeTab === 'files' ? beeFilesHtml(a) : beeTab === 'changes' ? beeChanges() : beeTab === 'browser' ? '<div id="web"></div>' : beeTab === 'memory' ? beeMemory(a) : beeTab === 'skills' ? beeSkills(a) : beeTab === 'wiki' ? beeWiki(a) : beeTab === 'project' ? beeProject(a) : a.keeper ? keeperHome(a) : beeHome(a))
   if (beeTab === 'browser') Web.draw(chatId)
 }
-const KEEPER_TABS = ['home', 'browser', 'memory', 'wiki']          // the Librarian has no project, and no skills of its own
+const PTABS = [['home', 'Home', 'house'], ['files', 'Files', 'files'], ['changes', 'Changes', 'branch'], ['browser', 'Browser', 'globe'], ['memory', 'Memory', 'brain'], ['skills', 'Skills', 'blocks'], ['wiki', 'Wiki', 'book'], ['project', 'Project', 'folder']]
+// The Librarian has no folder to work in, and no skills of its own. Project is there for a bee that works in one
+const tabsOf = a => (a.keeper ? ['home', 'browser', 'memory', 'wiki'] : PTABS.map(t => t[0]).filter(k => k !== 'project' || projHere(a)))
 function renderBeeHead(a) {
   const own = G ? G.skills.filter(s => s.scope && s.scope.bees.includes(a.id)).length : 0, need = waitsOf(a).length, now = statusOf(a)
-  setHtml($('#bee-tabs'), [['home', 'Home', 'house', need], ['files', 'Files', 'files', 0], ['changes', 'Changes', 'branch', ((chatById(chatId) || {}).changes || {}).files || 0], ['browser', 'Browser', 'globe', (chatById(chatId) || {}).hand ? 1 : 0], ['memory', 'Memory', 'brain', 0], ['skills', 'Skills', 'blocks', own], ['wiki', 'Wiki', 'book', 0], ['project', 'Project', 'folder', 0]].filter(([k]) => !a.keeper || KEEPER_TABS.includes(k)).map(([k, l, i, n]) => `<button class="pt${beeTab === k ? ' on' : ''}" data-act="bee-tab" data-k="${k}" title="${l}">${ICON[i]}${beeTab === k ? `<span class="lb">${l}</span>` : ''}${n && (beeTab === k || k === 'home' || k === 'changes' || k === 'browser') ? `<span class="n${k === 'home' || k === 'browser' ? ' hot' : ''}">${n}</span>` : ''}</button>`).join('') + `<span class="grow"></span><button class="ib" data-act="bee-panel" title="Hide this panel">${ICON.dock}</button>`)
+  const c = chatById(chatId) || a, n0 = { home: need, changes: (c.changes || {}).files || 0, browser: c.hand ? 1 : 0, skills: own }, on = tabsOf(a)
+  setHtml($('#bee-tabs'), PTABS.filter(([k]) => on.includes(k)).map(([k, l, i]) => { const n = n0[k] || 0, hot = k === 'home' || k === 'browser'; return `<button class="pt${beeTab === k ? ' on' : ''}" data-act="bee-tab" data-k="${k}" title="${l}">${ICON[i]}${beeTab === k ? `<span class="lb">${l}</span>` : ''}${n && (beeTab === k || hot || k === 'changes') ? `<span class="n${hot ? ' hot' : ''}">${n}</span>` : ''}</button>` }).join('') + `<span class="grow"></span><button class="ib" data-act="bee-panel" title="Hide this panel">${ICON.dock}</button>`)
   $('#bee-top').hidden = beeTab !== 'home'          // these have a heading of their own
   const n = busyOf(a).length, line = need ? 'Needs you' : now === 'running' ? (n > 1 ? `Working in ${n} chats` : 'Working') : STATUS[a.status] || a.status
   setHtml($('#bee-top'), `<button class="face-b" data-act="bee-look" data-id="${a.bee || a.id}" title="Change how it looks">${pic(a, need ? 'ask' : now === 'running' ? 'run' : a.status === 'error' ? 'err' : '', 36)}</button><div class="grow"><div class="nmrow"><b class="ell">${esc(a.name)}</b>${rankChip(a)}</div><div class="sub ell">${esc(line)} · ${esc(subline(a))}</div></div>${mainBtn(a, true)}${iconBtns(a)}`)
@@ -171,119 +184,247 @@ const shutSecs = new Set(saved('ps-shut', []))
 const sec = (title, body, extra = '', n = 0) => { const k = title.replace(/<[^>]*>/g, ''), shut = shutSecs.has(k); return `<div class="ps${shut ? ' shut' : ''}"><div class="ps-h"><button class="fold" data-act="ps-fold" data-k="${k}"><span class="ell">${title}</span>${shut && n ? `<span class="cnt">${n}</span>` : ''}${ICON.caret}</button>${shut ? '' : extra}</div>${shut ? '' : body}</div>` }
 const prow = (icon, title, value, attrs = '') => `<${attrs ? 'button' : 'div'} class="pr" ${attrs}>${icon}<span class="t ell">${title}</span><span class="v ell">${value}</span></${attrs ? 'button' : 'div'}>`
 
-function soulHtml(a) {
-  if (soulEdit !== null) return sec('Who it is and what it does', `<textarea id="soul-text" data-text="soul:${a.id}" rows="7" maxlength="8000" spellcheck="false" placeholder="You look after the checkout. You write small pull requests, run the tests first, and ask before touching payments.">${esc(soulEdit)}</textarea><div class="acts"><button class="btn sm primary" data-act="soul-save">Save</button><button class="btn sm" data-act="soul-cancel">Cancel</button><span class="faint hint">Given to it at the start of every session</span></div>`)
-  return sec('Who it is and what it does', a.soul ? `<button class="soul" data-act="soul-edit" title="Click to edit">${esc(a.soul)}</button>` : '<button class="side-new" data-act="soul-edit">Describe its role, how it works, what it must not do…</button>', a.soul ? `<button class="btn sm icon ghost" data-act="soul-edit" title="Edit">${ICON.edit}</button>` : '')
-}
+// Who it is, in its own words: the first lines of SOUL.md, which opens in the editor
+const soulHtml = a => `<button class="soul${a.soul ? '' : ' none'}" data-act="own-open" data-k="role" title="SOUL.md: who it is and what it does">${a.soul ? `<span>${esc(a.soul.replace(/^#+\s*/gm, '').trim())}</span>` : `${ICON.edit}<span>Write who it is and what it does</span>`}</button>`
 const askCard = c => (c.approvals || []).map(x => `<div class="ask-card"><div class="ttl">${esc(c.name)} wants to use ${esc(x.tool)}${x.desc ? ` <span>· ${esc(x.desc)}</span>` : ''}</div><pre>${esc(x.input)}</pre><div class="acts"><button class="btn sm primary" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}" data-ok="1">Allow</button><button class="btn sm" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}" data-ok="1" data-always="1">Always</button><button class="btn sm danger" data-act="room-approve" data-bee="${c.id}" data-id="${x.id}">Deny</button>${c.bee ? `<span class="grow"></span><button class="lnk ell" data-act="chat" data-id="${c.id}">${esc(chatName(c))}</button>` : ''}</div></div>`).join('')
   + (c.hand ? `<div class="ask-card"><div class="ttl">${esc(c.name)} hands you its browser</div><div class="q">${esc(c.hand)}</div><div class="acts"><button class="btn sm primary" data-act="web-open" data-id="${c.id}">Open the browser</button></div></div>` : '')
   + (c.asks || []).map(q => `<div class="ask-card"><div class="ttl">${esc(c.name)} asks</div><div class="q">${esc(q.question)}</div><div class="acts">${q.many ? '' : q.options.map((o, i) => `<button class="btn sm" data-act="answer" data-bee="${c.id}" data-id="${q.id}" data-i="${i}">${esc(o)}</button>`).join('')}<button class="btn sm ${q.options.length && !q.many ? 'ghost' : 'primary'}" data-act="chat" data-id="${c.id}">Answer in the chat</button></div></div>`).join('')
 const whatNow = c => String((c.tail || []).filter(Boolean).pop() || 'Working…').replace(/^[●>]\s*/, '')
+// Looking around is a row like the automations; the row opens its settings
+function lookRow(a) {
+  const l = a.look || {}, on = l.on, run = chatsOf(a).some(c => c.kind === 'look' && c.status === 'running')
+  if (!eng(a.engine).reads) return ''
+  return `<div class="pr act${on ? '' : ' off'}">${run ? '<span class="spin"></span>' : ICON.eye}<button class="t ell" data-act="look-menu" data-id="${a.id}" title="Reads its folder now and then and suggests what to do. Changes nothing">Look around for ideas</button><span class="v">${run ? 'looking…' : on ? `every ${l.every || 12} h` : 'off'}</span>${run ? '' : `<button class="lnk hv" data-act="look" data-id="${a.id}">Look now</button>`}</div>`
+}
 function beeHome(a) {
-  const p = projOf(a), waits = waitsOf(a), run = busyOf(a), q = allOf(a).flatMap(c => (c.queue || []).map(x => [c, x])), out = []
+  const p = projOf(a), waits = waitsOf(a), run = busyOf(a), q = allOf(a).flatMap(c => (c.queue || []).map(x => [c, x])), out = [soulHtml(a)]
   const far = waits.filter(c => c.id !== chatId && c.id !== splitId)          // the chat in front shows its own
   if (far.length) out.push(sec('Needs you', far.map(askCard).join('')))
-  out.push(soulHtml(a))
   const lim = allOf(a).filter(c => c.limit && c.limit.until)
   if (run.length || q.length || lim.length) out.push(sec('In progress', run.map(c => prow('<span class="spin"></span>', esc(whatNow(c)), esc(chatName(c)), `data-act="chat" data-id="${c.id}"`)).join('') + lim.map(c => prow(ICON.clock, 'Usage limit reached', c.limit.auto ? `goes on ${esc(midText(new Date(c.limit.until)))}` : 'waits for you', `data-act="chat" data-id="${c.id}"`)).join('') + q.map(([c, x]) => prow(ICON.clock, esc(String(x.show || x.prompt || '').split('\n')[0]), 'queued', `data-act="chat" data-id="${c.id}"`)).join('')))
   const tasks = (S.tasks || []).filter(t => t.bee === a.id && t.status !== 'done')
-  out.push(sec('Tasks', tasks.map(t => taskRow(t, true)).join('') + `<input type="text" id="task-new" data-bee="${a.id}" maxlength="300" placeholder="Add a task for ${esc(a.name)}" spellcheck="false">`, tasks.length ? `<button class="lnk" data-act="view" data-view="tasks">All tasks</button>` : ''))
-  const ideas = ideasOf(a.id), look = a.look || {}
-  out.push(sec('Ideas', ideas.map(ideaRow).join('') + (!eng(a.engine).reads ? `<div class="look"><span class="grow"><span class="sub">${esc(eng(a.engine).label)} cannot be told to only read, so ${esc(a.name)} does not look around for ideas</span></span></div>` : `<div class="look"><label class="sw" title="Look around by itself"><input type="checkbox" data-look="${a.id}" ${look.on ? 'checked' : ''}><i></i></label><span class="grow">${look.on ? `Looks around every <select data-look-every="${a.id}">${[8, 12, 16, 20].map(n => `<option ${(look.every || 12) === n ? 'selected' : ''}>${n}</option>`).join('')}</select> hours` : 'Look around by itself'}<span class="sub">Reads its folder and suggests what to do. Changes nothing</span></span><button class="btn sm" data-act="look" data-id="${a.id}" ${chatsOf(a).some(c => c.kind === 'look' && c.status === 'running') ? 'disabled' : ''}>${chatsOf(a).some(c => c.kind === 'look' && c.status === 'running') ? 'Looking…' : 'Look now'}</button></div>`)))
+  out.push(sec('Tasks', tasks.map(t => taskRow(t, true)).join('') + `<label class="pr add">${ICON.plus}<input type="text" id="task-new" data-bee="${a.id}" maxlength="300" placeholder="Add a task" spellcheck="false"></label>`, tasks.length ? `<button class="lnk" data-act="view" data-view="tasks">All tasks</button>` : ''))
+  const ideas = ideasOf(a.id)
+  if (ideas.length) out.push(sec('Ideas', ideas.map(ideaRow).join('')))
   const ups = upNames(a), downs = Team.downOf(S.agents, a.id), autos = (S.autos || []).filter(x => x.bee === a.id)
-  const auto = (scheduled(a) ? prow(ICON.clock, esc(String(a.prompt || 'Run').split('\n')[0]), a.schedOff ? 'paused' : esc(schedMeta(a)), `data-act="edit" data-id="${a.id}"`) : '')
+  const auto = (scheduled(a) ? prow(ICON.clock, esc(String(a.prompt || 'Run').split('\n')[0]), a.schedOff ? 'paused' : esc(schedText(a.schedule)), `data-act="edit" data-id="${a.id}"`) : '')
     + autos.map(x => prow(ICON.calendar, esc(x.label), x.on ? esc(schedText(x.schedule)) : 'paused', `data-act="auto-open" data-id="${x.id}"`)).join('')
     + (ups.length ? prow(ICON.branch, `After ${esc(ups.join(', '))}`, a.after && a.after.loop ? 'sends feedback back' : 'picks up', `data-act="edit" data-id="${a.id}"`) : '')
     + downs.map(d => prow(ICON.branch, `Then ${esc(d.name)}`, 'takes over', `data-act="chat" data-id="${d.id}"`)).join('')
-  out.push(sec('Automations', auto || `<button class="side-new" data-act="auto-new" data-id="${a.id}">Do something every morning, or when something happens…</button>`, auto ? `<button class="btn sm icon ghost" data-act="auto-new" data-id="${a.id}" title="New automation">${ICON.plus}</button>` : ''))
-  const link = ups.length || downs.length ? '' : `data-act="bee-link" data-id="${a.id}"`          // a squad shares one folder
-  if (p) out.push(sec('Project', prow(projTile(p, 22), esc(p.name), esc(tilde(p.path, S.home)), 'data-act="bee-tab" data-k="project"'), link && `<button class="btn sm ghost" ${link}>Change</button>`))
-  else if (link) out.push(sec('Project', `<button class="side-new" ${link}>Link to a project…</button>`))
+  out.push(sec('Automations', auto + lookRow(a) + (auto ? '' : `<button class="pr add" data-act="auto-new" data-id="${a.id}">${ICON.plus}<span class="t">Do something at a set time</span></button>`), auto ? `<button class="btn sm icon ghost" data-act="auto-new" data-id="${a.id}" title="New automation">${ICON.plus}</button>` : ''))
+  const link = ups.length || downs.length ? '' : `<button class="lnk" data-act="bee-link" data-id="${a.id}">${p ? 'Change' : 'Link to a project'}</button>`          // a squad shares one folder
+  const sp = spaceById((chatById(chatId) || {}).space)          // the chat in front is in a workspace
+  const at = projHere(a)
+  out.push(sec('Works in', (at ? prow(projTile(at, 16), esc(at.name), esc(tilde(at.path, S.home)), 'data-act="bee-tab" data-k="project"') : prow(ICON.folder, esc(baseName(a.workspace)), esc(tilde(a.workspace, S.home)), 'data-act="bee-tab" data-k="files"')) + (sp ? prow(ICON.branch, esc(sp.name), esc(sp.branch), 'data-act="bee-tab" data-k="files"') : ''), link))
   const rooms = R.rooms.filter(r => !queens(r) && r.members.includes(a.id))
-  if (rooms.length) out.push(sec('Groups', rooms.map(r => prow(`<span class="ric">${roomIcon(r, 20)}</span>`, esc(r.name), plural(roomBees(r).length, 'bee'), `data-act="room-main" data-id="${r.id}"`)).join('')))
+  if (rooms.length) out.push(sec('Groups', rooms.map(r => prow(`<span class="ric">${roomIcon(r, 16)}</span>`, esc(r.name), plural(roomBees(r).length, 'bee'), `data-act="room-main" data-id="${r.id}"`)).join('')))
   out.push(filesSec([a.id]))
   return out.join('')
 }
 
-// ───────── Files: what the bee is made of, and its folder ─────────
-// Its role, memory and skills are files like any other; they are read here and changed in the editor that belongs to them. The folder's own files open in
-// the chat's file view, which can edit them
-let BF = null, fileOpen = null, tree = null, bfBusy = false
+// ───────── Files: the bee itself, and the folder it works in ─────────
+// Its role, memories and skills are kept by the app and listed first, under the names they go by. Every file opens in the editor of the chat in front
+let BF = null, tree = null, bfBusy = false, FS = null, dotfiles = saved('dotfiles', 'show') !== 'hide', skOpen = saved('sk-open', 'yes') !== 'no'
 const loadBeeFiles = debounce(async () => {
   if (view !== 'bee' || beeTab !== 'files' || bfBusy) return
   bfBusy = true
-  const id = beeId, [f, root] = await Promise.all([hive.call('beeFiles', id), tree && tree.id === chatId ? null : hive.call('ls', chatId, '')])
+  const id = beeId, chat = chatId, at = roundKey(), same = tree && tree.id === chat, dirs = same ? (tree.at === at ? [] : ['', ...tree.open]) : ['']          // after every round the open folders are read again
+  const [f, ...got] = await Promise.all([hive.call('beeFiles', chat), ...dirs.map(d => hive.call('ls', chat, d))])
   bfBusy = false
-  if (id !== beeId) return loadBeeFiles()
+  if (id !== beeId || chat !== chatId) return loadBeeFiles()
   if (f && !f.error) BF = { id, ...f }
-  if (root && !root.error) tree = { id: chatId, dirs: { '': root }, open: new Set() }
-  if (view === 'bee' && beeTab === 'files') { const el = $('#bee-body'), at = el.scrollTop; setHtml(el, beeFilesHtml(byId(beeId))); el.scrollTop = at }
+  if (dirs.length) {
+    const t = { id: chat, at, dirs: {}, open: same ? tree.open : new Set() }
+    got.forEach((r, i) => { if (r && !r.error) t.dirs[dirs[i]] = r; else t.open.delete(dirs[i]) })
+    if (same) for (const k of tree.open) if (!t.dirs[k] && tree.dirs[k] && !dirs.includes(k)) t.dirs[k] = tree.dirs[k]          // opened while this was under way
+    tree = t
+  }
+  drawFiles()
 }, 60)
-const kb = n => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`)
-const fileRow = (icon, f) => `<button class="fr" data-act="bf-open" data-k="${esc(f.key)}" title="${esc(f.path || f.name)}">${icon}<span class="t ell">${esc(f.name)}</span>${f.own ? '<span class="tagx">only this bee</span>' : ''}<span class="v ell">${f.size ? kb(f.size) : 'empty'}</span></button>`
+const roundKey = () => { const c = chatById(chatId) || {}; return [c.status === 'running' ? 'on' : c.lastRunAt || '', treeN].join() }
+let treeN = 0
+const readTree = () => { treeN++; loadBeeFiles() }
+window.addEventListener('focus', () => { if (view === 'bee' && beeTab === 'files') readTree() })
+function drawFiles() { if (view !== 'bee' || beeTab !== 'files' || $('#bf-q:focus') || !byId(beeId)) return; const el = $('#bee-body'), at = el.scrollTop; setHtml(el, beeFilesHtml(byId(beeId))); el.scrollTop = at }
+const OWN_ICON = { 'SOUL.md': 'smile', 'MEMORY.md': 'brain', 'PROJECT.md': 'folder', 'HIVE.md': 'hive' }, READ_FIRST = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', 'CLAUDE.local.md']
+const car = open => `<span class="car${open ? ' open' : ''}">${ICON.caret}</span>`
+const ownRow = (f, deep = 0) => `<button class="fr own${fileAt.get(chatId) === 'own:' + f.key ? ' sel' : ''}" data-act="own-open" data-k="${esc(f.key)}" title="${esc(deep ? f.sub || f.name : f.name)}" style="padding-left:${8 + deep * 14}px"><span class="car"></span>${deep ? ICON.doc : ICON[OWN_ICON[f.name]] || ICON.doc}<span class="t ell">${esc(f.name)}</span><span class="v ell">${deep ? (f.own ? 'only this bee' : '') : esc(f.sub)}</span></button>`
+// What git says of a file here: its letter, the same as on the Changes tab
+const gitOf = rel => { if (!BC || BC.id !== chatId || !BC.repo) return ''; const f = (BC.prefix ? BC.prefix + '/' : '') + rel; BC.by = BC.by || new Map(BC.open.map(x => [x.file, x.st])); return BC.by.get(f) || '' }
 function treeRows(rel, deep) {
-  const list = tree && tree.dirs[rel]
-  if (!list) return '<div class="fr dim">Looking…</div>'
-  const items = Array.isArray(list) ? list : list.items || list.list || []
-  return items.map(x => {
-    const p = rel ? `${rel}/${x.name}` : x.name, open = x.dir && tree.open.has(p)
-    return `<button class="fr${x.name.startsWith('.') ? ' dot' : ''}" data-act="${x.dir ? 'tree-dir' : 'tree-file'}" data-p="${esc(p)}" style="padding-left:${8 + deep * 14}px">${x.dir ? `<span class="car${open ? ' open' : ''}">${ICON.caret}</span>${ICON.folder}` : `<span class="car"></span>${ICON.doc}`}<span class="t ell">${esc(x.name)}</span></button>${open ? treeRows(p, deep + 1) : ''}`
-  }).join('') || `<div class="fr dim" style="padding-left:${30 + deep * 14}px">Empty</div>`
+  const list = tree && tree.id === chatId && tree.dirs[rel], pad = n => `style="padding-left:${8 + n * 14}px"`
+  if (!list) return `<div class="fr dim" ${pad(deep)}><span class="car"></span>Looking…</div>`
+  return list.items.filter(x => dotfiles || !x.name.startsWith('.')).map(x => {
+    const p = rel ? `${rel}/${x.name}` : x.name, open = x.dir && tree.open.has(p), st = x.dir ? '' : gitOf(p), first = !rel && READ_FIRST.includes(x.name)
+    return `<button class="fr${x.name.startsWith('.') ? ' dot' : ''}${!x.dir && fileAt.get(chatId) === p ? ' sel' : ''}" data-act="${x.dir ? 'tree-dir' : 'tree-file'}" data-p="${esc(p)}"${x.dir ? ' data-d="1"' : ''} title="${esc(p)}" ${pad(deep)}>${x.dir ? car(open) + (open ? ICON.folderOpen : ICON.folder) : `<span class="car"></span>${fileIcon(x.name)}`}<span class="t ell${st ? ' g-' + st : ''}">${esc(x.name)}</span>${st ? `<span class="gl g-${st}">${st}</span>` : first ? '<span class="v ell">read at the start</span>' : ''}</button>${open ? treeRows(p, deep + 1) : ''}`
+  }).join('') + (list.more ? `<div class="fr dim" ${pad(deep)}><span class="car"></span>${list.more} more not shown</div>` : '') || `<div class="fr dim" ${pad(deep)}><span class="car"></span>${deep ? 'Empty' : 'Nothing in it yet'}</div>`
 }
+const fxHead = (name, sub, btns = '') => `<div class="fx-h"><b class="ell">${esc(name)}</b><span class="faint ell grow" title="${esc(sub)}">${esc(sub)}</span>${btns}</div>`
+const ibtn = (act, icon, title, on = false, attrs = '') => `<button class="ib sm${on ? ' on' : ''}" data-act="${act}" title="${title}" ${attrs}>${ICON[icon]}</button>`
+const folderOf = a => { const c = chatById(chatId) || a, sp = c.space && spaceById(c.space), p = projOf(a); return sp ? { name: sp.name, path: sp.path } : { name: p ? p.name : baseName(a.workspace), path: a.workspace } }
 function beeFilesHtml(a) {
   if (!BF || BF.id !== a.id) return '<div class="mute pad">Looking…</div>'
-  if (fileOpen) return fileHtml(a)
-  const icon = { role: ICON.edit }, c = chatById(chatId) || a
-  return sec('Who it is', BF.own.map(f => fileRow(icon[f.key] || ICON.brain, f)).join(''))
-    + sec('Skills', BF.skills.map(f => fileRow(ICON.sprout, f)).join('') || '<div class="mute">None yet</div>', `<button class="btn sm ghost" data-act="skill-new" data-bee-for="${a.id}">${ICON.plus}New</button>`)
-    + sec(c.space ? `Workspace ${esc((spaceById(c.space) || {}).name || '')}` : `Folder ${esc(a.task)}`, (BF.inside.length && !c.space ? BF.inside.map(f => `<button class="fr" data-act="tree-file" data-p="${esc(f.name)}">${ICON.spark}<span class="t ell">${esc(f.name)}</span><span class="tagx">read at the start</span><span class="v">${kb(f.size)}</span></button>`).join('') + '<hr class="fr-hr">' : '') + treeRows('', 0),
-      `<button class="btn sm icon ghost" data-act="tree-again" title="Look again">${ICON.refresh}</button><button class="btn sm icon ghost" data-act="tree-finder" title="Show in Finder">${ICON.finder}</button>`)
+  const d = folderOf(a), n = BF.skills.length
+  return fxHead(a.name, '') + BF.own.map(f => ownRow(f)).join('')
+    + `<div class="fr own" role="button" tabindex="0" data-act="sk-fold" title="The skills it starts with">${car(skOpen && n)}${ICON.blocks}<span class="t">skills</span><span class="v">${n || 'none yet'}</span><button class="ib sm hv" data-act="skill-new" data-bee-for="${a.id}" title="Write a skill only this bee gets">${ICON.plus}</button></div>` + (skOpen ? BF.skills.map(f => ownRow(f, 1)).join('') : '')
+    + `<div class="fx-gap"></div>` + fxHead(d.name, tilde(d.path, S.home), ibtn('bf-find', 'search', 'Search the files', !!FS) + ibtn('bf-fold', 'fold', 'Close all folders') + ibtn('tree-again', 'refresh', 'Look again') + ibtn('bf-more', 'more', 'More'))
+    + (FS ? `<div class="bf-s">${ICON.search}<input type="text" id="bf-q" spellcheck="false" autocomplete="off" placeholder="A name, or text in a file" value="${esc(FS.q)}"><button class="ib sm" data-act="bf-find" title="Close (Esc)">${ICON.x}</button></div><div id="bf-found">${foundRows()}</div>` : `<div id="bf-tree">${treeRows('', 0)}</div>`)
 }
-// One of its own files, to read. The Edit button leads to where it is changed
-function fileHtml(a) {
-  const k = fileOpen, f = [...BF.own, ...BF.skills].find(x => x.key === k)
-  if (!f) { fileOpen = null; return beeFilesHtml(a) }
-  const skill = k.startsWith('skill:') && G ? G.skills.find(s => s.name === f.name) : null
-  const md = k === 'role' ? a.soul || '' : skill ? skill.body : !G ? '' : k === 'hive' ? G.hive : k === a.id ? G.agents[k] || '' : (G.notes || {})[k] || ''
-  return `<div class="fv-h"><button class="btn sm icon ghost back" data-act="bf-back" title="Back to the files">${ICON.caret}</button><div class="grow"><b class="ell">${esc(f.name)}</b><div class="sub ell" title="${esc(f.path || '')}">${esc(f.path ? tilde(f.path, S.home) : f.sub)}</div></div><button class="btn sm" data-act="bf-edit" data-k="${esc(k)}">${ICON.edit}${md ? 'Edit' : 'Write'}</button></div>
-    ${skill && skill.description ? `<div class="mute fv-d">${esc(skill.description)}</div>` : ''}<div class="fv md">${md ? renderMd(md) : `<span class="faint">${k === 'role' ? 'No role yet' : 'Empty'}</span>`}</div>`
+// Search: names first, then the lines that hold the text
+function foundRows() {
+  if (!FS.q.trim()) return ''
+  if (!FS.got) return '<div class="fr dim">Searching…</div>'
+  const { names, hits, more } = FS.got, by = new Map(), q = FS.q, last = p => p.slice(p.lastIndexOf('/') + 1), dir = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+  for (const h of hits) by.set(h.rel, [...(by.get(h.rel) || []), h])
+  if (!names.length && !by.size) return '<div class="fr dim">Nothing found</div>'
+  return names.map(n => { const d = n.endsWith('/'), p = n.replace(/\/$/, ''); return `<button class="fr" data-act="${d ? 'bf-into' : 'tree-file'}" data-p="${esc(p)}"${d ? ' data-d="1"' : ''} title="${esc(p)}">${d ? ICON.folder : fileIcon(p)}<span class="t ell">${esc(last(p))}</span><span class="faint ell">${esc(dir(p))}</span></button>` }).join('')
+    + [...by].map(([p, hs]) => `<button class="fr" data-act="tree-file" data-p="${esc(p)}" title="${esc(p)}">${fileIcon(p)}<span class="t ell">${esc(last(p))}</span><span class="faint ell">${esc(dir(p))}</span><span class="v">${hs.length}</span></button>` + hs.slice(0, 20).map(h => `<button class="fr hit" data-act="tree-file" data-p="${esc(p)}" data-line="${h.line}"><span class="ln">${h.line}</span><span class="ell">${esc(h.text.slice(0, h.col).trimStart())}<mark>${esc(h.text.slice(h.col, h.col + q.length))}</mark>${esc(h.text.slice(h.col + q.length))}</span></button>`).join('')).join('')
+    + (more ? '<div class="fr dim">Only the first 200 lines are shown</div>' : '')
 }
+const findFiles = debounce(async () => {
+  const q = FS && FS.q, id = chatId
+  if (!q || !q.trim()) return
+  const [names, g] = await Promise.all([hive.call('findFiles', id, q.trim()), q.trim().length > 1 ? hive.call('grepFiles', id, q) : null])
+  if (!FS || FS.q !== q || id !== chatId) return
+  FS.got = { names: Array.isArray(names) ? names : [], hits: (g && g.hits) || [], more: !!(g && g.more) }
+  if ($('#bf-found')) $('#bf-found').innerHTML = foundRows()
+}, 160)
+document.addEventListener('input', e => { if (e.target.id === 'bf-q' && FS) { FS.q = e.target.value; FS.got = null; $('#bf-found').innerHTML = foundRows(); findFiles() } })
+// What can be done with a file or folder of the tree. p '' is the folder itself
+const parentDir = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+async function newIn(dir, folder) {
+  const name = await askText(folder ? 'New folder' : 'New file', '', 200, dir ? `In ${dir}` : ''), id = chatId
+  if (!name) return
+  const r = await call('newPath', id, (dir ? dir + '/' : '') + name, folder)
+  if (!r) return
+  for (let d = folder ? r.rel : parentDir(r.rel); d; d = parentDir(d)) tree.open.add(d)
+  readTree()
+  if (!folder) showFrame(id, { tab: 'files', file: r.rel })
+}
+function treeMenu(e, p, isDir) {
+  const id = chatId, dir = isDir ? p : parentDir(p), name = baseName(p), copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied') } catch { toast('Could not copy', 'err') } }
+  showCtx(e, [
+    p && !isDir && { label: 'Open', icon: ICON.doc, run: () => showFrame(id, { tab: 'files', file: p }) },
+    p && { label: 'Mention in the chat', icon: ICON.at, run: () => showFrame(id, { tab: 'chat', at: p + (isDir ? '/' : '') }) }, '-',
+    { label: 'New file…', icon: ICON.newFile, run: () => newIn(dir, false) }, { label: 'New folder…', icon: ICON.newFolder, run: () => newIn(dir, true) },
+    p && { label: 'Rename…', icon: ICON.edit, run: async () => { const to = await askText('Rename', name, 200), r = to && to !== name && await call('renamePath', id, p, (parentDir(p) ? parentDir(p) + '/' : '') + to); if (r) { if (tree.open.delete(p)) tree.open.add(r.rel); if (frames.has(id)) say(id, { moved: [p, r.rel] }); readTree() } } }, '-',
+    { label: 'Copy path', icon: ICON.copy, run: async () => { const l = await hive.call('locate', id, [p || '.']); copy((Array.isArray(l) && l[0] && l[0].abs) || p) } }, p && { label: 'Copy relative path', icon: ICON.copy, run: () => copy(p) },
+    { label: 'Show in Finder', icon: ICON.finder, run: () => (p ? call('revealPath', id, p) : call('reveal', id)) },
+    !p && { label: 'Show hidden files', icon: dotfiles ? ICON.check : ICON.eye, run: () => { dotfiles = !dotfiles; keep('dotfiles', dotfiles ? 'show' : 'hide'); drawFiles() } }, '-',
+    p && { label: 'Move to Trash', icon: ICON.trash, danger: true, run: async () => { if (confirm(`Move ${name}${isDir ? ' and everything in it' : ''} to the Trash?`) && await call('trashPath', id, p)) { tree.open.delete(p); if (frames.has(id)) say(id, { moved: [p, null] }); readTree() } } },
+  ])
+}
+const say = (id, m) => { const f = frames.get(id); if (f && f._up) f.contentWindow.postMessage({ hive: 'show', ...m }, '*') }
+// A right click in the panel: on a file of the tree, or one that changed. True when it was one of these
+function rowMenu(e) { const n = e.target.closest('#bee-body :is(#bf-tree, #bf-found) .fr[data-p]'), f = e.target.closest('#bee-body .bcf'); if (n) treeMenu(e, n.dataset.p, !!n.dataset.d); else if (f) changeMenu(e, f.dataset.p); return n || f }
 // The newest files and links of these bees. The list is the Files page's
 function filesSec(ids, n = 5) {
   const all = (OUT.items || []).filter(x => ids.includes(x.bee) && x.type !== 'code')
   if (!all.length) return ''
-  return sec('Made lately', all.slice(0, n).map(x => prow(x.kind === 'link' ? ICON.link : x.type === 'doc' ? ICON.doc : ICON.image, esc(x.kind === 'link' ? x.label || x.url.replace(/^https?:\/\//, '') : x.name), agoShort(x.t), `data-act="out-item" data-i="${OUT.items.indexOf(x)}" title="${esc(x.kind === 'link' ? x.url : x.abs)}"`)).join(''), all.length > n ? `<button class="lnk" data-act="files-of" data-id="${ids.length === 1 ? ids[0] : ''}">All ${all.length}</button>` : '')
+  const where = x => (x.kind === 'link' ? '' : baseName(x.dir || ''))
+  return sec('Made lately', all.slice(0, n).map(x => `<button class="pr" data-act="out-item" data-i="${OUT.items.indexOf(x)}" title="${esc(x.kind === 'link' ? x.url : x.abs)}">${x.kind === 'link' ? ICON.link : fileIcon(x.name)}<span class="t ell">${esc(x.kind === 'link' ? x.label || x.url.replace(/^https?:\/\//, '') : x.name)}${where(x) ? `<span>${esc(where(x))}</span>` : ''}</span><span class="v">${agoShort(x.t)}</span></button>`).join(''), all.length > n ? `<button class="lnk" data-act="files-of" data-id="${ids.length === 1 ? ids[0] : ''}">All ${all.length}</button>` : '')
 }
 
-// ───────── Changes: what is not committed in the folder of the chat in front ─────────
-let BC = null, bcBusy = false
-const bcKey = () => { const c = chatById(chatId) || {}; return [chatId, c.status === 'running' ? 'on' : c.lastRunAt || '', JSON.stringify(c.changes || '')].join() }
+// ───────── Changes: where the branch stands, the next step for it, and the files ─────────
+// scope: 'all' is everything since the branch left its base, '' what is not committed, else the id of one commit
+let BC = null, BP = null, bcBusy = false, bcAct = '', bcScope = 'all', bcFind = null, bcTree = saved('bc-tree', 'no') === 'yes', bcMsg = ''
+const bcKey = () => { const c = chatById(chatId) || {}; return [chatId, c.status === 'running' ? 'on' : c.lastRunAt || '', JSON.stringify(c.changes || ''), bcScope].join() }
 async function loadBeeChanges(again) {
+  if (BC && BC.id !== chatId && bcScope.length > 3) bcScope = 'all'          // a commit of another folder
   const key = bcKey()
   if (bcBusy || (!again && BC && BC.key === key)) return
   bcBusy = true
-  const id = chatId, r = await hive.call('changes', id).catch(() => null)
+  const id = chatId, r = await hive.call('changes', id, bcScope).catch(e => ({ error: e.message }))
   bcBusy = false
   if (id !== chatId) return loadBeeChanges()
-  BC = { ...(r && !r.error ? r : { repo: false }), id, key, msg: BC && BC.id === id ? BC.msg : '' }
-  if (view === 'bee' && beeTab === 'changes' && !$('#bc-msg:focus')) renderBee()
+  if (!BC || BC.id !== id) { bcMsg = ''; bcFind = null }
+  BC = { ...(r && !r.error ? r : { err: (r && r.error) || 'Git did not answer' }), id, key }
+  if (view !== 'bee' || !['changes', 'files'].includes(beeTab)) return
+  beeTab === 'files' ? drawFiles() : drawChanges()
+  if (beeTab === 'changes' && BC.origin && (!BP || BP.id !== id || BP.head !== BC.head || BP.branch !== BC.branch)) {
+    BP = { id, head: BC.head, branch: BC.branch }
+    const pr = await hive.call('prStatus', id).catch(() => null)
+    if (BP.id === id && pr && !pr.error && !pr.none) { BP.pr = pr; drawChanges() }
+  }
+}
+const drawChanges = () => { if (view === 'bee' && beeTab === 'changes' && !$('#bee-body :is(#bc-msg, #bc-q):focus')) { $('#bee-body')._h = ''; renderBee() } }
+const fromTop = f => (BC.prefix && f.startsWith(BC.prefix + '/') ? f.slice(BC.prefix.length + 1) : f)          // git names a file from the top of the repo, the chat from its own folder
+const canPr = () => BC.origin && !(BP && BP.id === BC.id && BP.pr && BP.pr.state !== 'MERGED' && BP.pr.state !== 'CLOSED')
+// What comes next for this branch, as the one button: [what, label, icon]
+function gitNext() {
+  const n = BC.open.length
+  return n ? ['commit', `Commit ${plural(n, 'file')}`, 'check'] : !BC.head ? null : BC.up && BC.upBehind ? ['pull', `Pull ${plural(BC.upBehind, 'commit')}`, 'cloudDown'] : BC.origin && !BC.up ? ['push', 'Publish branch', 'cloudUp']
+    : BC.upAhead ? ['push', `Push ${plural(BC.upAhead, 'commit')}`, 'cloudUp'] : BC.isolated && BC.toMerge ? ['merge', `Merge into ${BC.mainBranch}`, 'merge'] : BC.origin ? ['fetch', 'Look for new commits', 'refresh'] : null
 }
 function beeChanges() {
   if (!BC || BC.id !== chatId) return '<div class="mute pad">Looking…</div>'
-  if (!BC.repo) return '<div class="mute pad">This folder has no history (it is not a git repository), so there is nothing to compare with.</div>'
-  const n = BC.files.length, busy = ['running', 'paused'].includes((chatById(chatId) || {}).status)
-  return `<div class="bc-b">${ICON.branch}<b class="ell">${esc(BC.branch || 'No commits yet')}</b>${BC.ahead ? `<span class="faint">${BC.ahead} ahead of ${esc(BC.mainBranch)}</span>` : ''}<span class="grow"></span><button class="ib" data-act="bc-again" title="Look again">${ICON.refresh}</button></div>`
-    + (n ? `<div class="bc-c"><textarea id="bc-msg" rows="2" placeholder="Message" spellcheck="false">${esc(BC.msg)}</textarea><button class="ib" data-act="bc-write" title="Write the message from the changes">${ICON.spark}</button></div><button class="btn primary bc-go" data-act="bc-commit" ${busy ? 'disabled title="Wait for this round to finish"' : ''}>${ICON.check}Commit</button>`
-      + sec('Changes', BC.files.map(f => { const i = f.file.lastIndexOf('/'); return `<button class="fr" data-act="bc-file" data-p="${esc(f.file)}" title="${esc(f.file)}">${ICON.doc}<span class="t ell">${esc(f.file.slice(i + 1))}</span><span class="faint ell">${esc(i > 0 ? f.file.slice(0, i) : '')}</span><span class="grow"></span>${f.binary ? '' : `<span class="cn">${f.add ? `<i>+${f.add}</i> ` : ''}${f.del ? `<u>−${f.del}</u>` : ''}</span>`}<span class="gl g-${esc(f.st || 'M')}">${esc(f.st || 'M')}</span></button>` }).join(''), `<button class="lnk" data-act="bc-all">${BC.origin || BC.isolated ? 'Review, merge, PR' : 'Review all'}</button>`, n)
-      : `<div class="mute pad">Nothing changed since the last commit.</div>${BC.ahead || BC.origin ? '<button class="side-new" data-act="bc-all">Merge or open a pull request…</button>' : ''}`)
+  const d = folderOf(byId(beeId)), none = (t, sub, more = '') => `<div class="bc-0"><b>${t}</b><span>${sub}</span>${more}</div>`
+  if (BC.err) return none('Git could not read this folder', esc(BC.err), `<button class="btn sm" data-act="bc-again">${ICON.refresh}Try again</button>`)
+  if (!BC.repo) return none('No history here yet', `${esc(d.name)} is not a git repository, so there is nothing to compare with.`, `<button class="btn sm" data-act="bc-do" data-k="init" title="git init, in ${esc(tilde(d.path, S.home))}">${ICON.branch}Keep a history of this folder</button>`)
+  const busy = ['running', 'paused'].includes((chatById(chatId) || {}).status), next = gitNext(), pr = !canPr() && BP && BP.pr, off = !BC.ahead && !BC.upAhead ? 'There are no new commits to open one for' : BC.open.length ? 'Commit first' : ''
+  const stand = [BC.ahead && `${BC.ahead} ahead of ${BC.base}`, BC.behind && `${BC.behind} behind${BC.ahead ? '' : ' ' + BC.base}`].filter(Boolean).join(' · ')
+  return `<div class="bc-b"><button class="bc-br" data-act="bc-branch" title="${esc(BC.branch)}">${ICON.branch}<span class="ell">${esc(BC.branch || 'main')}</span>${ICON.caret}</button>${pr ? `<button class="btn sm" data-act="bc-do" data-k="pr-open" title="${esc(pr.title)}">${ICON.pr}#${pr.number}</button>` : canPr() ? `<button class="btn sm${off ? '' : ' primary'}" data-act="bc-do" data-k="pr" ${off ? `disabled title="${off}"` : ''}>Create PR</button>` : ''}</div>`
+    + (stand ? `<div class="bc-l ell">${esc(stand)}</div>` : '')
+    + (BC.open.length ? `<div class="bc-c"><textarea id="bc-msg" rows="2" placeholder="Message" spellcheck="false">${esc(bcMsg)}</textarea><button class="ib sm" data-act="bc-write" title="Write the message from the changes">${ICON.spark}</button></div>` : !BC.files.length && !(bcScope.length > 3) ? none(BC.head ? 'No changes' : 'No commits yet', !BC.head ? 'What changes in this folder from now on shows here' : BC.base ? `Nothing ahead of ${esc(BC.base)}` : 'Everything is committed') : '')
+    + (next ? `<div class="bc-go"><button class="btn sm${next[0] === 'commit' ? ' primary' : ''}" data-act="bc-do" data-k="${next[0]}" ${bcAct || (busy && next[0] !== 'fetch' && next[0] !== 'push') ? `disabled title="${bcAct ? '' : 'Wait for this round to finish'}"` : ''}>${bcAct ? '<span class="spin"></span>' : ICON[next[2]]}${esc(next[1])}</button><button class="btn sm${next[0] === 'commit' ? ' primary' : ''}" data-act="bc-menu" title="More to do with this branch">${ICON.caret}</button></div>` : '')
+    + bcList()
 }
-document.addEventListener('input', e => { if (e.target.id === 'bc-msg' && BC) BC.msg = e.target.value })
+function bcList() {
+  const one = bcScope.length > 3 && BC.log.find(x => x.id === bcScope), name = one ? one.subject : bcScope === 'all' ? 'All changes' : 'Not committed', sum = k => BC.files.reduce((t, f) => t + (f[k] || 0), 0)
+  return `<div class="bc-s">${bcFind !== null ? `<div class="bf-s">${ICON.search}<input type="text" id="bc-q" spellcheck="false" autocomplete="off" placeholder="Part of a name" value="${esc(bcFind)}"><button class="ib sm" data-act="bc-find" title="Close (Esc)">${ICON.x}</button></div>` : `<button class="bc-sc" data-act="bc-scope" title="What is listed"><span class="ell">${esc(name)}</span>${ICON.caret}</button><span class="faint">${BC.files.length}</span>${BC.files.length ? `<span class="cn">${sum('add') ? `<i>+${sum('add')}</i> ` : ''}${sum('del') ? `<u>−${sum('del')}</u>` : ''}</span>` : ''}<span class="grow"></span>${ibtn('bc-find', 'search', 'Find a file')}${ibtn('bc-tree', bcTree ? 'list' : 'tree', bcTree ? 'As a list' : 'By folder')}${ibtn('bc-more', 'more', 'More')}`}</div><div id="bc-files">${bcRows()}</div>`
+}
+function bcRows() {
+  const q = (bcFind || '').trim().toLowerCase(), all = BC.files.filter(f => !q || f.file.toLowerCase().includes(q)), loose = new Set(BC.open.map(x => x.file))
+  if (q && !all.length) return '<div class="fr dim">No file of that name has changed</div>'
+  const row = (f, deep) => { const i = f.file.lastIndexOf('/'), open = loose.has(f.file); return `<div class="fr bcf" data-p="${esc(f.file)}" title="${esc(f.was ? `${f.was} → ${f.file}` : f.file)}"${deep ? ' style="padding-left:22px"' : ''}><button class="go" data-act="bc-file" data-p="${esc(f.file)}">${fileIcon(f.file)}<span class="t ell">${esc(f.file.slice(i + 1))}</span>${deep ? '' : `<span class="faint ell">${esc(i > 0 ? f.file.slice(0, i) : '')}</span>`}</button>${f.binary ? '' : `<span class="cn">${f.add ? `<i>+${f.add}</i> ` : ''}${f.del ? `<u>−${f.del}</u>` : ''}</span>`}${open && bcScope.length <= 3 ? `<button class="ib sm hv" data-act="bc-back" data-p="${esc(f.file)}" title="Put it back as it was at the last commit">${ICON.undo}</button>` : ''}<span class="gl g-${esc(f.st)}">${esc(f.st)}</span></div>` }
+  const rows = l => { if (!bcTree) return l.map(f => row(f)).join(''); const by = new Map(); for (const f of l) { const d = parentDir(f.file); by.set(d, [...(by.get(d) || []), f]) } return [...by].sort((x, y) => x[0].localeCompare(y[0])).map(([d, fs]) => (d ? `<div class="fr dim">${ICON.folder}<span class="ell">${esc(d)}</span></div>` : '') + fs.map(f => row(f, !!d)).join('')).join('') }
+  const mine = all.filter(f => loose.has(f.file)), rest = all.filter(f => !loose.has(f.file)), head = (t, n) => `<div class="bc-h">${t}<span>${n}</span></div>`
+  return bcScope === 'all' && mine.length && rest.length ? head('Not committed', mine.length) + rows(mine) + head('Committed on this branch', rest.length) + rows(rest) : rows(all)
+}
+// The step that was asked for; the list is read again after it. Commit and push is two steps
+async function gitDo(k) {
+  const id = chatId, step = async (what, ...x) => { bcAct = what; drawChanges(); const r = await call(what, id, ...x); bcAct = ''; return r }
+  if (k === 'pr-open') return BP && BP.pr && call('openLink', BP.pr.url)
+  if (k === 'pr') return showFrame(id, { tab: 'changes', scope: '', pr: true })
+  if (k === 'commit' || k === 'commit-push') {
+    const m = bcMsg.trim()
+    if (!m) { const b = $('#bc-msg'); return b && b.focus() }
+    if (document.activeElement) document.activeElement.blur()
+    if (await step('commit', m)) { bcMsg = ''; if (k === 'commit-push') { if (await step('gitPush')) toast('Committed and pushed') } else toast('Committed') }
+  }
+  if (k === 'push' && await step('gitPush')) toast('Pushed')
+  if (k === 'pull' && await step('gitPull')) toast('Up to date')
+  if (k === 'fetch' && await step('gitFetch')) toast('Looked')
+  if (k === 'init' && await step('gitInit')) toast('From now on its changes show here')
+  if (k === 'merge' && await step('mergeBack')) toast(`Merged into ${BC.mainBranch}`)
+  if (k === 'discard') { if (!confirm(`Put ${plural(BC.open.length, 'file')} back as at the last commit? This cannot be undone.`) || !await step('discard')) return }
+  loadBeeChanges(true)
+}
+function changeMenu(e, p) {
+  const id = chatId, rel = fromTop(p), f = BC.files.find(x => x.file === p), open = BC.open.some(x => x.file === p)
+  showCtx(e, [{ label: 'Show what changed', icon: ICON.pr, run: () => showDiff(p) }, f.st !== 'D' && { label: 'Open the file', icon: ICON.doc, run: () => showFrame(id, { tab: 'files', file: rel }) }, { label: 'Mention in the chat', icon: ICON.at, run: () => showFrame(id, { tab: 'chat', at: rel }) }, '-',
+    { label: 'Copy relative path', icon: ICON.copy, run: async () => { try { await navigator.clipboard.writeText(rel); toast('Copied') } catch { toast('Could not copy', 'err') } } }, f.st !== 'D' && { label: 'Show in Finder', icon: ICON.finder, run: () => call('revealPath', id, rel) }, '-',
+    open && { label: 'Put it back…', icon: ICON.undo, danger: true, run: () => putBack(p) }])
+}
+// A file that changed since the last commit shows that change; one that is committed shows what the branch did to it
+const showDiff = p => showFrame(chatId, { tab: 'changes', diff: p, scope: bcScope === 'all' && BC.open.some(x => x.file === p) ? '' : bcScope })
+async function putBack(p) {
+  const f = BC.open.find(x => x.file === p)
+  if (f && confirm(f.st === 'A' || f.st === 'U' ? `Move the new file ${baseName(p)} to the Trash?` : `Put ${baseName(p)} back as it was at the last commit? What changed in it since is lost.`) && await call('gitBack', chatId, p, f.was || '')) loadBeeChanges(true)
+}
+document.addEventListener('input', e => { if (e.target.id === 'bc-msg') bcMsg = e.target.value; if (e.target.id === 'bc-q') { bcFind = e.target.value; $('#bc-files').innerHTML = bcRows() } })
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && e.target.id === 'bf-q') { e.stopPropagation(); BEE_ACT['bf-find']() }
+  if (e.key === 'Escape' && e.target.id === 'bc-q') { e.stopPropagation(); BEE_ACT['bc-find']() }
+  if (e.key === 'Enter' && e.metaKey && e.target.id === 'bc-msg') { e.preventDefault(); gitDo('commit') }
+  if (e.key === 'Enter' && e.target.id === 'bf-q' && !e.isComposing) { const b = $('#bf-found .fr[data-act]'); if (b) b.click() }
+})
 
 function beeMemory(a) {
   if (!G) return '<div class="mute pad">Looking…</div>'
   const p = projOf(a), lines = md => (md ? plural(md.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).length, 'line') : 'empty')
   return sec('What it has learned', memCard(a.id, `<span class="dot" style="background:${esc(a.color)}"></span><b class="round">Its own memory</b>`, G.agents[a.id] || ''))
-    + sec('It also starts with', (p ? prow(projTile(p, 22), `Notes for ${esc(p.name)}`, lines((G.notes || {})[p.id]), 'data-act="bee-tab" data-k="project"') : '') + prow(ICON.hive, 'Shared memory', lines(G.hive), 'data-act="mem-hive"'))
+    + sec('It also starts with', (p ? prow(projTile(p, 16), `Notes for ${esc(p.name)}`, lines((G.notes || {})[p.id]), 'data-act="bee-tab" data-k="project"') : '') + prow(ICON.hive, 'Shared memory', lines(G.hive), 'data-act="mem-hive"'))
     + `<div class="mute pad">${G.memoryInject ? (a.keeper ? 'What you tell it to remember is kept here. What you write here stays.' : 'Dreamer reads its chats overnight and keeps this up to date. What you write here stays.') : 'New sessions are not given memory: switch that on under Memory.'} A change counts from its next session.</div>`
 }
 
@@ -323,8 +464,7 @@ function readScope() {
 const projNotes = p => sec('Notes', G ? memCard(p.id, '<b class="round">Every bee here gets these</b>', (G.notes || {})[p.id] || '', 'How the project is built, what to watch out for, what is off limits. Every bee that works here starts with it.') : '')
 const projSkills = p => sec('Skills', (G ? G.skills.filter(s => s.scope && s.scope.projects.includes(p.id)) : []).map(s => `<div class="sk"><button class="main" data-act="skill-edit" data-n="${esc(s.name)}"><span class="nm ell">${esc(s.name)}</span><span class="ds">${esc(s.description) || 'No description'}</span></button></div>`).join('') + `<button class="side-new" data-act="skill-new" data-project-for="${p.id}">Write a skill for the bees of this project…</button>`)
 function beeProject(a) {
-  const p = projOf(a)
-  if (!p) return `<div class="mute pad">${esc(a.name)} works in a folder of its own, ${esc(tilde(a.workspace, S.home))}. Link it to a project to work on that instead.</div>${Team.inTeam(S.agents, a.id) ? '' : sec('', `<button class="side-new" data-act="bee-link" data-id="${a.id}">Link to a project…</button>`)}`
+  const p = projHere(a)
   const bees = beesIn(p)
   return `<div class="pj">${projTile(p, 36)}<div class="grow"><b class="round ell">${esc(p.name)}</b><div class="sub ell" title="${esc(p.path)}">${esc(tilde(p.path, S.home))}</div></div><button class="btn sm icon ghost" data-act="project-more" data-id="${p.id}" title="More">${ICON.more}</button></div>`
     + spacesHtml(p)
@@ -357,7 +497,7 @@ function renderProject() {
     ${spacesHtml(p, true)}
     <div class="pcols"><div>${projNotes(p)}</div>
       <div>${projSkills(p)}
-      ${rooms.length ? sec('Groups', rooms.map(r => prow(`<span class="ric">${roomIcon(r, 20)}</span>`, esc(r.name), plural(roomBees(r).length, 'bee'), `data-act="room-main" data-id="${r.id}"`)).join('')) : ''}${filesSec(ids, 8)}</div></div>`)
+      ${rooms.length ? sec('Groups', rooms.map(r => prow(`<span class="ric">${roomIcon(r, 16)}</span>`, esc(r.name), plural(roomBees(r).length, 'bee'), `data-act="room-main" data-id="${r.id}"`)).join('')) : ''}${filesSec(ids, 8)}</div></div>`)
 }
 function projectMenu(e, id) {
   const p = projById(id)
@@ -378,7 +518,7 @@ const spacesOf = p => (S.spaces || []).filter(x => x.project === p.id)
 const spaceChats = x => (S.chats || []).filter(c => c.space === x.id).sort((p, q) => chatAt(q) - chatAt(p))
 // In the project's page and tab: its workspaces
 function spacesHtml(p, page) {
-  const list = spacesOf(p), rows = list.map(x => `<div class="ws-card" data-space="${x.id}"><button class="main" data-act="space-open" data-id="${x.id}">${ICON.branch}<span class="grow"><b class="ell">${esc(x.name)}</b><span class="sub ell">${esc(x.branch)}${x.link ? ` · ${x.link.kind === 'pr' ? 'PR' : 'issue'} #${x.link.number}` : ''}</span></span></button><span class="ags">${spaceChats(x).slice(0, 5).map(c => agentChip(c, 24)).join('')}</span><button class="btn sm icon ghost" data-act="space-more" data-id="${x.id}" title="More">${ICON.more}</button></div>`).join('')
+  const list = spacesOf(p), rows = list.map(x => `<div class="ws-card" data-space="${x.id}"><button class="main" data-act="space-open" data-id="${x.id}">${ICON.branch}<span class="grow"><b class="ell">${esc(x.name)}</b><span class="sub ell">${esc(x.branch)}${x.link ? ` · ${x.link.kind === 'pr' ? 'PR' : 'issue'} #${x.link.number}` : ''}</span></span></button><span class="ags">${spaceChats(x).slice(0, 5).map(c => agentChip(c, 20)).join('')}</span><button class="btn sm icon ghost" data-act="space-more" data-id="${x.id}" title="More">${ICON.more}</button></div>`).join('')
   const add = `<button class="btn sm ghost" data-act="space-new" data-id="${p.id}">${ICON.plus}New</button>`, none = `<button class="side-new" data-act="space-new" data-id="${p.id}">Work on something beside the main folder, on a branch of its own…</button>`
   return sec('Workspaces', rows || none, list.length ? add : '')
 }
@@ -394,55 +534,54 @@ function spaceMenu(e, id) {
     { label: 'Rename…', icon: ICON.edit, run: async () => { const r = await askText('Rename the workspace', x.name, 60); if (r) call('spaceRename', id, r) } },
     { label: 'Remove…', icon: ICON.trash, danger: true, run: async () => {
       const i = await call('spaceInfo', id)
-      if (i && confirm(`Remove the workspace ${x.name}?\n\nIts folder goes; the branch ${x.branch} and the chats are kept.${i.dirty ? '\n\nIt has changes that were never committed. They are LOST.' : ''}${i.ahead ? `\n${i.ahead} commit${i.ahead === 1 ? '' : 's'} on the branch ${i.ahead === 1 ? 'is' : 'are'} not merged yet.` : ''}`) && await call('spaceRemove', id)) toast('Removed')
+      if (i && confirm(`Remove the workspace ${x.name}?\n\n${i.kept ? `Its folder ${tilde(x.path, S.home)} was there before and stays, and so do the branch and the chats.` : `Its folder goes; the branch ${x.branch} and the chats are kept.`}${i.dirty ? '\n\nIt has changes that were never committed. They are LOST.' : ''}${i.ahead ? `\n${i.ahead} commit${i.ahead === 1 ? '' : 's'} on the branch ${i.ahead === 1 ? 'is' : 'are'} not merged yet.` : ''}`) && await call('spaceRemove', id)) toast('Removed')
     } },
   ])
 }
-document.addEventListener('keydown', e => {
-  if (e.target.id === 'soul-text') { if (e.metaKey && e.key === 'Enter') { e.preventDefault(); BEE_ACT['soul-save']() } if (e.key === 'Escape') { soulEdit = null; $('#bee-body')._h = ''; renderBee() } }          // Esc puts it away, and what was typed is there the next time
-})
 document.addEventListener('change', async e => {
   const t = e.target
-  if (t.dataset.look || t.dataset.lookEvery) { const id = t.dataset.look || t.dataset.lookEvery, l = (byId(id) || {}).look || {}; await call('lookSet', id, { on: t.dataset.look ? t.checked : !!l.on, every: t.dataset.lookEvery ? +t.value : l.every }) }
   if (t.dataset.skillOn && !(await call('skillOff', t.dataset.beeId, t.dataset.skillOn, !t.checked))) t.checked = !t.checked
 })
 
 const BEE_ACT = {
   'web-open': el => { beeTab = 'browser'; panelOpen = true; openBee(el.dataset.id) },
-  'bee-tab': el => { beeTab = el.dataset.k; soulEdit = null; memEdit = null; try { localStorage.setItem('bee-tab', beeTab) } catch {} renderBee() },
+  'bee-tab': el => { beeTab = el.dataset.k; memEdit = null; try { localStorage.setItem('bee-tab', beeTab) } catch {} renderBee() },
   'bee-panel': () => togglePanel(),
-  'bf-open': el => { fileOpen = el.dataset.k; renderBee(); $('#bee-body').scrollTop = 0 },
-  'bf-back': () => { fileOpen = null; renderBee() },
-  'bf-edit': el => {
-    const k = el.dataset.k
-    if (k.startsWith('skill:')) { skillEdit = k.slice(6); return openSkillEditor() }
-    fileOpen = null
-    if (k === 'role') { beeTab = 'home'; renderBee(); return BEE_ACT['soul-edit']() }
-    if (k === 'hive') { memEdit = 'hive'; show('memory'); memEdit = 'hive'; return renderGarden() }
-    beeTab = k === beeId ? 'memory' : 'project'; renderBee(); memEdit = k; renderGarden(); if ($('#mem-text')) $('#mem-text').focus()
-  },
+  'own-open': el => showFrame(chatId, { tab: 'files', own: el.dataset.k }),
+  'sk-fold': () => { skOpen = !skOpen; keep('sk-open', skOpen ? 'yes' : 'no'); drawFiles() },
+  'bf-find': () => { FS = FS ? null : { q: '', got: null }; $('#bee-body')._h = ''; if (document.activeElement) document.activeElement.blur(); drawFiles(); if (FS) $('#bf-q').focus() },
+  'bf-fold': () => { if (tree) { tree.open.clear(); drawFiles() } },
+  'bf-more': el => treeMenu(under(el), '', true),
+  'bf-into': async el => { FS = null; const p = el.dataset.p; for (let d = p; d; d = parentDir(d)) { tree.open.add(d); if (!tree.dirs[d]) { const r = await hive.call('ls', chatId, d); if (r && !r.error) tree.dirs[d] = r; else tree.open.delete(d) } } if (document.activeElement) document.activeElement.blur(); drawFiles(); const n = [...document.querySelectorAll('#bf-tree .fr')].find(x => x.dataset.p === p); if (n) n.scrollIntoView({ block: 'center' }) },
   'tree-dir': async el => {
-    const p = el.dataset.p
-    if (tree.open.has(p)) tree.open.delete(p)
-    else { tree.open.add(p); if (!tree.dirs[p]) { const r = await hive.call('ls', chatId, p); if (tree) tree.dirs[p] = r && !r.error ? r : [] } }
-    const b = $('#bee-body'), at = b.scrollTop; renderBee(); b.scrollTop = at
+    const p = el.dataset.p, t = tree
+    if (t.open.has(p)) t.open.delete(p)
+    else { t.open.add(p); if (!t.dirs[p]) { const r = await hive.call('ls', chatId, p); if (r && !r.error) t.dirs[p] = r; else { t.open.delete(p); if (r) toast(r.error, 'err') } } }
+    drawFiles()
   },
-  'tree-file': el => showFrame(chatId, { tab: 'files', file: el.dataset.p }),
-  'tree-again': () => { tree = null; loadBeeFiles() },
-  'tree-finder': () => call('reveal', chatId),
+  'tree-file': el => showFrame(chatId, { tab: 'files', file: el.dataset.p, line: +el.dataset.line || 0 }),
+  'tree-again': () => { BC = null; readTree(); loadBeeChanges(true) },
+  'look-menu': el => {
+    const id = el.dataset.id, l = (byId(id) || {}).look || {}, set = x => call('lookSet', id, { on: true, every: l.every || 12, ...x })
+    showCtx(under(el), [{ label: 'Look now', icon: ICON.eye, run: async () => { if (await call('look', id)) toast('Looking around. What it finds shows up here') } }, { head: 'By itself' }, ...[8, 12, 16, 20].map(n => ({ label: `Every ${n} hours`, icon: l.on && (l.every || 12) === n ? ICON.check : '', run: () => set({ every: n }) })), { label: 'Never', icon: l.on ? '' : ICON.check, run: () => set({ on: false }) }])
+  },
   'ps-fold': el => { const k = el.dataset.k; shutSecs.has(k) ? shutSecs.delete(k) : shutSecs.add(k); keep('ps-shut', [...shutSecs]); renderBee() },
   'bc-again': () => loadBeeChanges(true),
-  'bc-all': () => showFrame(chatId, { tab: 'changes' }),
-  'bc-file': el => showFrame(chatId, { tab: 'changes', diff: el.dataset.p }),
-  'bc-write': async el => { el.disabled = true; const r = await call('commitText', chatId); el.disabled = false; if (r && r.text && BC) { BC.msg = r.text; if ($('#bc-msg')) $('#bc-msg').value = r.text } },
-  'bc-commit': async el => {
-    const m = ($('#bc-msg').value || '').trim()
-    if (!m) return $('#bc-msg').focus()
-    el.disabled = true
-    if (await call('commit', chatId, m)) { toast('Committed'); BC.msg = '' }
-    if (document.activeElement) document.activeElement.blur()
-    loadBeeChanges(true)
+  'bc-do': el => gitDo(el.dataset.k),
+  'bc-file': el => showDiff(el.dataset.p),
+  'bc-back': el => putBack(el.dataset.p),
+  'bc-find': () => { bcFind = bcFind === null ? '' : null; if (document.activeElement) document.activeElement.blur(); drawChanges(); if (bcFind !== null) $('#bc-q').focus() },
+  'bc-tree': () => { bcTree = !bcTree; keep('bc-tree', bcTree ? 'yes' : 'no'); drawChanges() },
+  'bc-more': el => showCtx(under(el), [{ label: 'Look again', icon: ICON.refresh, run: () => loadBeeChanges(true) }, { label: 'Review side by side with the chat', icon: ICON.pr, run: () => showFrame(chatId, { tab: 'changes', scope: bcScope === 'all' && !BC.files.some(f => !BC.open.some(x => x.file === f.file)) ? '' : bcScope }) }, '-', BC.open.length && { label: 'Put everything back…', icon: ICON.undo, danger: true, run: () => gitDo('discard') }]),
+  'bc-menu': el => { const n = BC.open.length, x = (k, label, icon, on) => on && { label, icon: ICON[icon], run: () => gitDo(k) }; showCtx(under(el), [x('commit', 'Commit', 'check', n), x('commit-push', 'Commit and push', 'cloudUp', n && BC.origin), '-', x('push', BC.up ? 'Push' : 'Publish branch', 'cloudUp', BC.origin && BC.head), x('pull', 'Pull', 'cloudDown', BC.up), x('fetch', 'Look for new commits', 'refresh', BC.origin), '-', x('merge', `Merge into ${BC.mainBranch}`, 'merge', BC.isolated && BC.toMerge && !n), x('pr', 'Create a pull request…', 'pr', canPr() && (BC.ahead || BC.upAhead) && !n), '-', n && { label: 'Put everything back…', icon: ICON.undo, danger: true, run: () => gitDo('discard') }]) },
+  'bc-scope': el => { const pick = s => { bcScope = s; loadBeeChanges() }, on = s => (bcScope === s ? ICON.check : ''); showCtx(under(el), [{ label: BC.base ? `All changes since ${BC.base}` : 'All changes', icon: on('all'), run: () => pick('all') }, { label: 'Not committed', icon: on(''), run: () => pick('') }, BC.log.length && { head: BC.ahead ? 'Commits on this branch' : 'Latest commits' }, ...BC.log.slice(0, 20).map(c => ({ label: c.subject.length > 52 ? c.subject.slice(0, 51) + '…' : c.subject, icon: on(c.id), run: () => pick(c.id) }))]) },
+  'bc-branch': async el => {
+    const at = under(el), id = chatId, list = BC.isolated ? [] : await hive.call('gitNames', id), copy = async () => { try { await navigator.clipboard.writeText(BC.branch); toast('Copied') } catch { toast('Could not copy', 'err') } }
+    const go = async (name, make) => { if (await call('gitSwitch', id, name, make)) { toast(`On ${name} now`); readTree(); loadBeeChanges(true) } }
+    showCtx(at, [{ label: 'Copy the name', icon: ICON.copy, run: copy }, !BC.isolated && { label: 'New branch…', icon: ICON.plus, run: async () => { const n = await askText('New branch', '', 100, `Starts from ${BC.branch}. What is not committed comes along`); if (n) go(n, true) } },
+      Array.isArray(list) && list.length > 1 && { head: 'Switch to' }, ...(Array.isArray(list) && list.length > 1 ? list.slice(0, 25).map(n => ({ label: n, icon: n === BC.branch ? ICON.check : '', run: () => n !== BC.branch && go(n) })) : [])])
   },
+  'bc-write': async el => { el.disabled = true; el.innerHTML = '<span class="spin"></span>'; const r = await call('commitText', chatId); el.disabled = false; el.innerHTML = ICON.spark; if (r && r.text) { bcMsg = r.text; if ($('#bc-msg')) $('#bc-msg').value = r.text } },
   split: () => { if (splitId) { splitId = ''; laySplit(); tellView(); return renderBee() } const other = beeTabs.filter(x => x !== chatId && chatById(x)).pop(); if (other) splitWith(other); else toast('Open a second chat first') },
   'split-close': () => { splitId = ''; laySplit(); renderBee(); tellView() },
   'split-swap': () => { const a = chatId, b = splitId; splitId = ''; openBee(b); splitWith(a) },
@@ -454,9 +593,6 @@ const BEE_ACT = {
   'space-new': el => openSpace({ project: el.dataset.id }),
   'project-page': el => openProject(el.dataset.id),
   'project-add': el => { const r = el.getBoundingClientRect(), p = projById(el.dataset.id); showCtx({ clientX: r.left - 160, clientY: r.bottom + 4, preventDefault() {} }, [{ label: 'New workspace on a branch…', icon: ICON.branch, run: () => openSpace({ project: p.id }) }, { label: 'From a GitHub issue or PR…', icon: ICON.pr, run: () => { GH.project = p.id; taskTab = 'issue'; show('tasks') } }, { label: 'New bee here…', icon: ICON.plus, run: () => openHatch({ workspace: p.path }) }]) },
-  'soul-edit': () => { soulEdit = unsaved('soul:' + beeId, (byId(beeId) || {}).soul || ''); setHtml($('#bee-body'), ''); $('#bee-body')._h = ''; $('#bee-body').innerHTML = soulHtml(byId(beeId)); $('#soul-text').focus() },
-  'soul-save': async () => { const v = $('#soul-text').value; if (await call('setSoul', beeId, v)) { const a = byId(beeId); if (a) a.soul = v.trim(); dropText('soul:' + beeId); soulEdit = null; toast('Saved'); renderBee() } },
-  'soul-cancel': () => { dropText('soul:' + beeId); soulEdit = null; $('#bee-body')._h = ''; renderBee() },
   'scope-all': () => { $('#scope .scope-list').hidden = true; $('#scope [data-act="scope-all"]').classList.add('on'); $('#scope [data-act="scope-some"]').classList.remove('on') },
   'scope-some': () => { $('#scope .scope-list').hidden = false; $('#scope [data-act="scope-some"]').classList.add('on'); $('#scope [data-act="scope-all"]').classList.remove('on') },
   project: el => projectChat(el.dataset.id),
@@ -472,7 +608,10 @@ const BEE_ACT = {
       here && !here.keeper && eng('claude').installed && { label: 'Claude Agent Teams, in a terminal', icon: on(eng('claude')), run: () => openBee(chatId, { term: 'teams' }) }, '-',
       more.length && { label: 'Open another bee', icon: ICON.hive, sub: more.map(a => ({ label: a.name, icon: beeFace(a, 18), run: () => { beeFrom = ''; openLast(a.id) } })) }, { label: 'Hatch a bee…', icon: ICON.plus, run: () => openHatch({}) }, { label: 'New group…', icon: ICON.users, run: () => openGroup() }])
   },
-  'project-new': async () => { const p = await call('pickFolder'); if (typeof p !== 'string' || !p) return; const r = await call('projectAdd', p); if (r) openProject(r.id) },
+  'project-new': el => showCtx(under(el), [{ label: 'Open a folder…', icon: ICON.folder, run: () => BEE_ACT['project-folder']() }, { label: 'Clone from Git…', icon: ICON.cloudDown, run: () => askClone() }]),
+  'project-folder': async () => { const p = await call('pickFolder'); if (typeof p !== 'string' || !p) return; const r = await call('projectAdd', p); if (r) openProject(r.id) },
+  'clone-drop': el => call('cloneDrop', el.dataset.id),
+  'clone-again': el => { const c = (S.clones || []).find(x => x.id === el.dataset.id); if (c) askClone({ url: c.url, parent: c.parent }) },
   'project-hatch': el => { const p = projById(el.dataset.id); if (p) openHatch({ workspace: p.path }) },
   'project-reveal': el => call('projectReveal', el.dataset.id),
   'project-more': el => { const r = el.getBoundingClientRect(); projectMenu({ clientX: r.right - 190, clientY: r.bottom + 4, preventDefault() {} }, el.dataset.id) },

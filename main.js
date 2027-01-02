@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerMonitor, 
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto')
 const { spawn, execFile, execFileSync } = require('child_process')
 const { rankOf, splitReport, asChat, titleFrom, chatAt, FACE, freeFace, levelName, modelName, noMarks, APP_LINKS } = require('./common')
-const core = require('./core'), Team = require('./team'), garden = require('./garden'), qt = require('./queen'), files = require('./files'), evs = require('./events'), outs = require('./outputs'), layers = require('./layers'), bt = require('./beetools'), Side = require('./side')
+const core = require('./core'), Team = require('./team'), garden = require('./garden'), qt = require('./queen'), files = require('./files'), evs = require('./events'), outs = require('./outputs'), layers = require('./layers'), bt = require('./beetools'), Side = require('./side'), gits = require('./git')
 const { upIds } = Team, { git, tryGit, repoInfo, headOf, slotKey, ymd } = core
 const NIGHT = garden.NIGHT
 
@@ -167,9 +167,50 @@ function projectAdd(dir, name) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error('That folder does not exist')
   let p = state.projects.find(x => x.path === dir)
   if (!p) { p = { id: garden.projectId(dir), path: dir, name: String(name || '').trim().slice(0, 40) || path.basename(dir) || dir }; state.projects.push(p) }
-  p.kept = true
+  p.kept = true; p.addedAt = Date.now()          // stands on top of the list until there is work in another
   send('projects', state.projects); save()
   return { id: p.id }
+}
+// A project from a Git link: cloned into a folder of its own inside parent, followed in the sidebar. A folder that is this repository already is only added
+const clones = new Map()
+const clonesPublic = () => [...clones.values()].map(({ job, ...c }) => c)
+function projectClone(link, parent) {
+  const url = gits.linkOf(link), name = gits.nameIn(url), dir = path.join(absPath(parent), name)
+  if (!core.validGitUrl(url) || !name) throw new Error('That is not a link git can clone. Try https://github.com/owner/name')
+  if ([...clones.values()].some(c => c.dir === dir && !c.err)) throw new Error(`${name} is being cloned already`)
+  if (fs.existsSync(dir) && (!fs.statSync(dir).isDirectory() || fs.readdirSync(dir).some(f => f !== '.DS_Store'))) {
+    if (repoInfo(dir) && core.sameUrl(tryGit(dir, ['remote', 'get-url', 'origin']), url)) return { project: projectAdd(dir).id }
+    throw new Error(`There is a folder ${name} in that place already. Pick another place`)
+  }
+  fs.mkdirSync(path.dirname(dir), { recursive: true })
+  const id = 'k' + crypto.randomBytes(5).toString('hex'), c = { id, name, url, parent: path.dirname(dir), dir, step: 'Connecting', pct: 0 }, tell = () => send('clones', clonesPublic())
+  for (const x of clones.values()) if (x.dir === dir) clones.delete(x.id)          // the try before
+  c.job = gits.clone(expand(url), dir, (step, pct) => { if (step === c.step && pct === c.pct) return; c.step = step; c.pct = pct; tell() })
+  clones.set(id, c); tell()
+  c.job.done.then(() => { clones.delete(id); tell(); send('cloned', { id, project: projectAdd(dir).id }) }, e => { e.stopped ? clones.delete(id) : c.err = e.message; tell() })
+  return { id }
+}
+function cloneDrop(id) { const c = clones.get(id); if (!c) return; if (c.err) { clones.delete(id); send('clones', clonesPublic()) } else c.job.stop() }
+// Every branch of a project, and the folders they are open in. far: ask the server first
+async function projectRefs(id, far) {
+  const p = needProject(id), info = repoInfo(p.path), same = (a, b) => { try { return !!a && fs.realpathSync(a) === fs.realpathSync(b) } catch { return false } }
+  if (!info || !core.headOf(info.top)) return { repo: !!info, head: false, list: [] }
+  let off = ''
+  if (far) try { await gits.fetch(info.top, true) } catch (e) { off = e.message }
+  const list = (await gits.refs(info.top)).map(r => { const x = r.at && state.spaces.find(k => same(k.path, r.at)); return { ...r, main: same(r.at, info.top), space: x ? x.id : '' } })
+  return { repo: true, head: true, now: branchOf(p.path), origin: !!tryGit(info.top, ['remote']), off, list }
+}
+// A folder without commits gets its first one, so that there is something a branch can start from
+async function projectStart(id) {
+  const p = needProject(id)
+  if (p.path === HOME) throw new Error('Not for the whole home folder')
+  if (beesOf(p).some(b => dirBusy(b) || going(b.id))) throw new Error('A bee is working in this folder. Try again when it is done')
+  if (!repoInfo(p.path)) await gits.init(p.path)
+  const top = repoInfo(p.path).top, say = ['commit', '--allow-empty', '-m', 'First commit']
+  await core.gitAsync(top, ['add', '-A'])
+  try { await core.gitAsync(top, say) } catch (e) { if (!NO_NAME.test(String(e.stderr || e.message))) throw new Error(first(String(e.stderr || e.message), 300)); await core.gitAsync(top, [...AS_HIVE, ...say]) }
+  for (const b of beesOf(p)) noteChanges(b)
+  push()
 }
 function projectRename(id, name) {
   const p = needProject(id); name = String(name || '').trim()
@@ -1151,26 +1192,25 @@ function headName(dir) {
 const branchOf = dir => tryGit(dir, ['symbolic-ref', '--short', '-q', 'HEAD']) || tryGit(dir, ['rev-parse', '--short', 'HEAD']) || ''
 // Runs beside the app, one at a time for a bee: two at once would write the same copy of the index
 const changing = new Map()
-function changes(a) {
-  const p = Promise.resolve(changing.get(a.id)).catch(() => {}).then(() => changesNow(a))
+function changes(a, scope = '') {
+  const p = Promise.resolve(changing.get(a.id)).catch(() => {}).then(() => changesNow(a, String(scope || '')))
   changing.set(a.id, p)
   return p.finally(() => { if (changing.get(a.id) === p) changing.delete(a.id) })
 }
-async function changesNow(a) {
+// scope: '' what is not committed, 'all' everything since the branch left its base, or one commit. open is always what is not committed
+async function changesNow(a, scope) {
   const dir = dirOf(a), info = repoInfo(dir)
   if (!info) return { repo: false, dir }
-  const ask = (...x) => core.gitAsync(dir, x), maybe = (...x) => ask(...x).catch(() => '')
+  const maybe = (...x) => core.gitAsync(dir, x).catch(() => '')
   const own = branchFor(a), isolated = !!own, branchAt = async d => await core.gitAsync(d, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '') || core.gitAsync(d, ['rev-parse', '--short', 'HEAD']).catch(() => '')
   const [snap, head, branch, mainBranch, origin] = await Promise.all([core.snapshotAsync(dir, idxFile(a, '-c'), Infinity), maybe('rev-parse', '--verify', '-q', 'HEAD'), branchAt(dir), isolated ? branchAt(own.home) : '', maybe('remote', 'get-url', 'origin')])
-  const base = head || core.EMPTY_TREE
-  const [names, nums, diff, ahead] = await Promise.all([ask('diff', '--name-status', base, snap, '--', '.'), ask('diff', '--numstat', base, snap, '--', '.'), ask('diff', base, snap, '--', '.'), isolated && mainBranch ? maybe('rev-list', '--count', `${mainBranch}..HEAD`) : ''])
-  const st = names.split('\n').filter(Boolean).map(l => l[0])          // the same files in the same order
-  const files = nums.split('\n').filter(Boolean).map((l, i) => {
-    const [x, y, ...f] = l.split('\t')
-    return { file: f.join('\t'), st: st[i] || 'M', add: x === '-' ? null : +x, del: y === '-' ? null : +y, binary: x === '-' }
-  })
-  return { repo: true, dir, branch, head: head ? head.slice(0, 7) : '', isolated, mainBranch, ahead: +ahead || 0, origin, files, diff: diff.slice(0, 400000) }
+  // a workspace is compared with what it was started from, and goes back into the branch of the main folder
+  const from = (spaceOf(a) || {}).base, home = from && await maybe('rev-parse', '--verify', '-q', from) ? from : mainBranch
+  const [at, toMerge] = await Promise.all([gits.where(dir, branch, home), isolated && head ? maybe('rev-list', '--count', `${mainBranch}..HEAD`) : 0]), ends = await gits.span(dir, scope, { head, snap, base: at.base })
+  const [got, open] = await Promise.all([gits.diffOf(dir, ends.from, ends.to), gits.changed(dir, head || core.EMPTY_TREE, snap)])
+  return { repo: true, dir, prefix: info.prefix, branch, head: head ? head.slice(0, 7) : '', isolated, mainBranch, toMerge: +toMerge || 0, origin, ...at, scope: ends.scope, open, ...got }
 }
+const NO_NAME = /identity|user\.email|user\.name|tell me who you are/i, AS_HIVE = ['-c', 'user.name=Agent Hive', '-c', 'user.email=hive@localhost']          // for a Mac where git was never told who commits
 function commit(a, msg) {
   if (going(a.id)) throw new Error('It is still running. Commit after this run ends')
   if (dirBusy(a)) throw new Error('Another chat is working in this folder. Commit when it is done')
@@ -1180,8 +1220,8 @@ function commit(a, msg) {
   git(dir, ['add', '-A', '--', '.'])
   try { git(dir, ['commit', '-m', msg]) } catch (e) {
     const err = String(e.stderr || e.message)
-    if (!/identity|user\.email|user\.name|tell me who you are/i.test(err)) throw new Error(first(String(e.stdout || '').trim() || err, 300))
-    git(dir, ['-c', 'user.name=Agent Hive', '-c', 'user.email=hive@localhost', 'commit', '-m', msg])
+    if (!NO_NAME.test(err)) throw new Error(first(String(e.stdout || '').trim() || err, 300))
+    git(dir, [...AS_HIVE, 'commit', '-m', msg])
   }
   noteChanges(a)
   log(a, { role: 'system', text: `Committed: ${first(msg)}` })
@@ -1195,6 +1235,26 @@ function discard(a) {
   git(dir, ['clean', '-fd', '--', '.'])
   noteChanges(a)
   log(a, { role: 'system', text: 'Discarded uncommitted changes' })
+}
+// Nothing under the feet of a bee at work: the folder changes only while nobody writes in it
+async function idleGit(a, what, f) {
+  if (going(a.id)) throw new Error(`It is still running. ${what} after this run ends`)
+  if (dirBusy(a)) throw new Error(`Another chat is working in this folder. ${what} when it is done`)
+  const r = await f(dirOf(a))
+  noteChanges(a); push()
+  return r
+}
+async function pushBranch(a) {
+  const r = await gits.push(dirOf(a))
+  log(a, { role: 'system', text: `Pushed ${r.branch} to ${r.to}` }); push()
+  return r
+}
+async function gitInit(a) {
+  const dir = dirOf(a)
+  if (repoInfo(dir)) return
+  if (dir === HOME) throw new Error('Not for the whole home folder')
+  await gits.init(dir)
+  log(a, { role: 'system', text: 'The folder keeps a history now (git)' }); noteChanges(a); push()
 }
 const pexec = (cmd, args, cwd, ms = 120000) => new Promise((resolve, reject) =>
   execFile(cmd, args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }, maxBuffer: 16 << 20, timeout: ms },
@@ -2133,15 +2193,48 @@ function openOutput(id, abs, how) {
   shell.showItemInFolder(x.abs)
 }
 
-// What a bee is made of, as files: its role, its memory, its project's notes, the skills it gets. key is what beeFile opens
-function beeFiles(a) {
-  const root = wsRoot(), p = projectOf(a), size = f => { try { const st = fs.statSync(f); return { size: st.size, t: st.mtimeMs } } catch { return { size: 0, t: 0 } } }
-  const mem = (key, name, sub) => { const f = garden.memFile(root, key); return { key, name, sub, path: f, ...size(f) } }
+// What the bee of a chat is made of, as files: its role, its memory, the notes of the project this chat is in, the skills it gets. key is what ownRead and ownWrite go by
+function beeFiles(c) {
+  const a = beeFor(c), root = wsRoot(), p = projectOf(c), size = f => { try { return fs.statSync(f).size } catch { return 0 } }
+  const mem = (key, name, sub) => { const f = garden.memFile(root, key); return { key, name, sub, path: f, size: size(f) } }
   return {
-    own: [{ key: 'role', name: 'Role', sub: 'Who it is and what it does', size: Buffer.byteLength(a.soul || ''), t: 0 }, mem(a.id, 'Memory', 'What it has learned'), ...(p ? [mem(p.id, 'Project notes', p.name)] : []), mem('hive', 'Shared memory', 'Every bee starts with it')],
-    skills: garden.skillsFor(root, a, p && p.id).map(s => ({ key: 'skill:' + s.name, name: s.name, sub: s.description, path: s.path, size: Buffer.byteLength(s.raw), t: s.mtime, own: !!(s.scope && s.scope.bees.includes(a.id)) })),
-    inside: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.claude/settings.json', '.mcp.json'].filter(f => fs.existsSync(path.join(dirOf(a), f))).map(f => ({ key: 'dir:' + f, name: f, sub: 'In its folder', ...size(path.join(dirOf(a), f)) })),
+    own: [{ key: 'role', name: 'SOUL.md', sub: 'who it is', path: '', size: Buffer.byteLength(a.soul || '') }, mem(a.id, 'MEMORY.md', 'what it has learned'), ...(p ? [mem(p.id, 'PROJECT.md', `notes for ${p.name}`)] : []), mem('hive', 'HIVE.md', 'shared by every bee')],
+    skills: garden.skillsFor(root, a, p && p.id).map(s => ({ key: 'skill:' + s.name, name: s.name, sub: s.description, path: s.path, size: Buffer.byteLength(s.raw), own: !!(s.scope && s.scope.bees.includes(a.id)) })),
   }
+}
+function ownFile(c, key) {
+  const f = beeFiles(c), x = [...f.own, ...f.skills].find(k => k.key === String(key))
+  if (!x) throw new Error('That file is no longer there')
+  return x
+}
+// A memory is edited as its lines alone: when each was learned and how often is kept beside them
+const plainMemory = (root, key) => { const md = garden.readMemory(root, key); return layers.load(root, key) ? md.replace(/ \(\d{4}-\d\d-\d\d[^()\n]*\)$/gm, '') : md }
+function ownRead(c, key) {
+  const a = beeFor(c), x = ownFile(c, key), root = wsRoot(), skill = x.key.startsWith('skill:')
+  const text = x.key === 'role' ? a.soul || '' : skill ? garden.listSkills(root).find(s => s.name === x.name).raw : plainMemory(root, x.key)
+  return { kind: 'text', own: x.key, name: skill ? `skills/${x.name}/SKILL.md` : x.name, sub: x.sub, abs: x.path, size: Buffer.byteLength(text), text }
+}
+function ownWrite(c, key, text) {
+  const x = ownFile(c, key)
+  text = String(text == null ? '' : text)
+  if (x.key === 'role') return setSoul(beeFor(c), text)
+  if (!x.key.startsWith('skill:')) return saveMemory(x.key, text)
+  garden.saveSkill(wsRoot(), x.name, text.slice(0, 200000)); send('garden-changed')
+}
+function setSoul(a, text) {
+  text = String(text || '').trim()
+  if (text.length > SOUL_MAX) throw new Error(`A role can have at most ${SOUL_MAX} characters`)
+  if ((a.soul || '') === text) return
+  if (text) a.soul = text; else delete a.soul
+  push()
+}
+function saveMemory(key, md) {
+  const root = wsRoot()
+  if (garden.PROJECT.test(key)) { const p = needProject(key); garden.writeMemory(root, key, String(md || '').slice(0, 20000), 'user'); keepProject(p); return void send('garden-changed') }
+  if (key !== 'hive' && !byId(key)) throw new Error('This bee no longer exists')
+  const text = String(md || '').slice(0, 200000), noted = !layers.load(root, key), l = layerOf(root, key)                           // the first words on an empty page are the user's own too
+  layers.syncFromPage(l, text, today(), noted); layers.save(root, key, l)
+  garden.writeMemory(root, key, layers.render(l, key), 'user'); send('garden-changed')      // the editor leaves the date notes out; they are written back here
 }
 
 // ───────── Search ─────────
@@ -2812,7 +2905,7 @@ function ipc() {
   handle('init', () => (trying && tryTheme(null), {
     update: updatePublic(), version: curVersion(), canSwap: canSwap(),
     agents: state.agents, keeper: state.keeper, chats: state.chats, autos: state.autos, spaces: state.spaces, tasks: state.tasks, ideas: state.ideas, engines: enginesInfo(), settings: state.settings, skins: skinstore.installed(skinRoot()), max: MAX, home: HOME, colors: COLORS,
-    hasGh: core.onPath('gh'), presets: core.PRESETS, maxRounds: core.MAX_ROUNDS, teamMax: core.TEAM_MAX, feed: state.feed, spend: (rollSpend(), state.spend), usage: usageNow(), night: NIGHT, queenBusy, rooms: state.rooms.map(roomPublic), projects: (syncProjects(), state.projects), side: state.side,
+    hasGh: core.onPath('gh'), presets: core.PRESETS, maxRounds: core.MAX_ROUNDS, teamMax: core.TEAM_MAX, feed: state.feed, spend: (rollSpend(), state.spend), usage: usageNow(), night: NIGHT, queenBusy, rooms: state.rooms.map(roomPublic), projects: (syncProjects(), state.projects), clones: clonesPublic(), side: state.side,
   }))
   handle('isRepo', p => !!repoInfo(absPath(p)))
   handle('exists', p => { try { const st = fs.statSync(absPath(p)); return st.isDirectory() ? 'dir' : 'file' } catch { return 'none' } })
@@ -2883,12 +2976,18 @@ function ipc() {
   handle('spaceRename', (id, name) => desk.spaceRename(String(id), name))
   handle('projectSetup', (id, cmd) => { const p = needProject(id); p.setup = String(cmd || '').trim().slice(0, 1000) || undefined; keepProject(p); send('projects', state.projects); save() })
   handle('ghItems', (id, kind, fresh) => desk.ghItems(String(id), kind === 'pr' ? 'pr' : 'issue', !!fresh))
-  handle('gitBranches', id => { const p = needProject(id); return { repo: !!repoInfo(p.path), now: branchOf(p.path), list: (tryGit(p.path, ['for-each-ref', '--sort=-committerdate', '--count=60', '--format=%(refname:short)', 'refs/heads']) || '').split('\n').filter(Boolean) } })
+  handle('projectRefs', (id, far) => projectRefs(String(id), !!far))
+  handle('projectStart', id => projectStart(String(id)))
+  handle('projectClone', (url, parent) => projectClone(url, parent))
+  handle('cloneDrop', id => cloneDrop(String(id)))
   handle('branches', () => Object.fromEntries(state.projects.map(p => [p.id, headName(p.path)])))
   handle('peek', dir => { const p = desk.peek(absPath(dir)); return { dir: p.dir, name: p.name, from: p.from, soul: p.soul, cut: p.cut, memFrom: p.memFrom, memory: p.memory ? p.memory.split('\n').filter(l => l.trim()).length : 0, skills: p.skills.map(x => x.name) } })
   handle('chatRename', (id, title) => { const c = need(id); if (!c.bee) throw new Error('The Home Chat keeps its name'); c.title = String(title || '').trim().slice(0, 80) || c.title; push() })
   handle('decide', (id, aid, allow, always) => { decide(need(id), aid, !!allow, !!always); push() })
-  handle('changes', id => changes(need(id)))
+  handle('changes', (id, scope) => changes(need(id), scope))
+  for (const [k, f] of Object.entries({ gitPush: a => pushBranch(a), gitPull: a => idleGit(a, 'Pull', dir => gits.pull(dir)), gitFetch: a => gits.fetch(dirOf(a)), gitInit: a => gitInit(a), gitNames: a => gits.branches(dirOf(a)) })) handle(k, id => f(need(id)))
+  handle('gitSwitch', (id, name, make) => { const a = need(id); if (branchFor(a)) throw new Error('This chat works on a branch of its own'); return idleGit(a, 'Switch', dir => gits.switchTo(dir, name, !!make)) })
+  handle('gitBack', (id, file, was) => idleGit(need(id), 'Discard', async dir => { const p = await gits.back(dir, String(file || ''), was ? String(was) : ''); if (p) await shell.trashItem(p) }))
   handle('commit', (id, msg) => { commit(need(id), msg); push() })
   handle('discard', id => { discard(need(id)); push() })
   handle('openPr', (id, o) => openPr(need(id), o && typeof o === 'object' ? o : {}))
@@ -2904,7 +3003,10 @@ function ipc() {
   handle('termResize', (id, tid, cols, rows) => { try { termOf(id, tid).pty.resize(tclamp(+cols || 80, 20, 500), tclamp(+rows || 24, 4, 300)) } catch {} })
   handle('termClose', (id, tid) => { termKill(t => t === terms.get(String(tid)) && t.bee === id) })
   handle('terminal', id => { execFile('open', ['-a', 'Terminal', dirOf(need(id))]) })
-  handle('beeFiles', id => beeFiles(needBee(id)))
+  handle('beeFiles', id => beeFiles(need(id)))
+  handle('ownRead', (id, key) => ownRead(need(id), key))
+  handle('ownWrite', (id, key, text) => ownWrite(need(id), key, text))
+  handle('ownReveal', (id, key) => { const x = ownFile(need(id), key); if (x.path && fs.existsSync(x.path)) shell.showItemInFolder(x.path); else throw new Error('Nothing is written in it yet') })
   handle('attach', (id, name, b64) => {
     const buf = Buffer.from(String(b64 || ''), 'base64')
     if (!buf.length || buf.length > ATTACH_MAX) throw new Error('The attachment is empty or larger than 50MB')
@@ -2953,13 +3055,7 @@ function ipc() {
     if (viewing && state.feed.some(mine)) { state.feed = state.feed.map(f => (mine(f) ? { ...f, read: true } : f)); send('feed', state.feed); save() }
   })
   handle('beeWanted', () => { const id = beeWanted; beeWanted = ''; return id })
-  handle('setSoul', (id, text) => {
-    const a = needBee(id); text = String(text || '').trim()
-    if (text.length > SOUL_MAX) throw new Error(`A role can have at most ${SOUL_MAX} characters`)
-    if ((a.soul || '') === text) return
-    if (text) a.soul = text; else delete a.soul
-    push()
-  })
+  handle('setSoul', (id, text) => setSoul(needBee(id), text))
   handle('projectAdd', (dir, name) => projectAdd(dir, name))
   handle('projectRename', (id, name) => projectRename(id, name))
   handle('projectRemove', id => projectRemove(id))
@@ -3029,14 +3125,7 @@ function ipc() {
     push(); send('garden-changed')
   })
   handle('linkSkill', (name, on) => { garden.linkSkill(wsRoot(), String(name || ''), !!on); send('garden-changed') })
-  handle('saveMemory', (key, md) => {
-    if (garden.PROJECT.test(key)) { const p = needProject(key); garden.writeMemory(wsRoot(), key, String(md || '').slice(0, 20000), 'user'); keepProject(p); return void send('garden-changed') }
-    if (key !== 'hive' && !byId(key)) throw new Error('This bee no longer exists')
-    const root = wsRoot(), text = String(md || '').slice(0, 200000)
-    const noted = !layers.load(root, key), l = layerOf(root, key)                           // the first words on an empty page are the user's own too
-    layers.syncFromPage(l, text, today(), noted); layers.save(root, key, l)
-    garden.writeMemory(root, key, layers.render(l, key), 'user'); send('garden-changed')      // the editor leaves the date notes out; they are written back here
-  })
+  handle('saveMemory', (key, md) => saveMemory(key, md))
   handle('memWrong', (key, id) => {          // "This is wrong": the observation is kept as replaced, and Dreamer is told not to bring it back
     key = String(key || ''); const root = wsRoot(), l = layers.load(root, key)
     if (!l || !layers.reject(l, String(id || ''), today())) throw new Error('That entry is no longer there')
@@ -3176,5 +3265,5 @@ else {
   })
   app.on('select-client-certificate', (e, wc, url, list, cb) => { e.preventDefault(); cb() })      // a page is never given an identity from the keychain
   app.on('window-all-closed', () => {})       // closing all windows does not quit; bees keep running in the background
-  app.on('before-quit', () => { if (!quitting) { quitting = true; if (accounts) accounts.cancel(); for (const c of qprocs.values()) try { process.kill(-c.pid, 'SIGTERM') } catch {} termKill(() => true); for (const c of cmds) cmdKill(c); sleepAll('Agent Hive was quit'); saveNow(); copyState(); bootOver() } })
+  app.on('before-quit', () => { if (!quitting) { quitting = true; if (accounts) accounts.cancel(); for (const c of clones.values()) if (!c.err) c.job.stop(); for (const c of qprocs.values()) try { process.kill(-c.pid, 'SIGTERM') } catch {} termKill(() => true); for (const c of cmds) cmdKill(c); sleepAll('Agent Hive was quit'); saveNow(); copyState(); bootOver() } })
 }

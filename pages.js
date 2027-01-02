@@ -184,24 +184,105 @@ async function editTask(id) {
 
 // ───────── Workspaces ─────────
 // Work beside the main folder: a branch in a worktree of its own, and a bee's chat that runs there. o: {project, link, name, first}
+// A list of branches that opens in a dialog: those on this Mac, then those on the server. o: {have: picking one to work on, not to start from}
+function branchPick(box, o) {
+  let g = o.g, q = '', open = false, busy = false
+  const row = r => {
+    const sp = r.space && spaceById(r.space), no = o.have() && r.main, tag = r.main ? 'main folder' : sp ? `in ${sp.name}` : r.at ? 'open in a folder' : r.t ? agoShort(r.t) : ''
+    return `<button type="button" class="br-i${r.ref === o.value() ? ' on' : ''}" data-ref="${esc(r.ref)}" ${no ? 'disabled title="The main folder is on it. Work there, or start a new branch from it"' : `title="${esc(r.at ? tilde(r.at, S.home) : r.ref)}"`}><span class="ell">${esc(r.name)}</span><span class="v ell">${esc(tag)}</span></button>`
+  }
+  const rows = () => {
+    const k = q.trim().toLowerCase(), all = g.list.filter(r => !k || r.ref.toLowerCase().includes(k)), here = all.filter(r => !r.remote), names = new Set(g.list.filter(r => !r.remote).map(r => r.name)), far = all.filter(r => r.remote && !(o.have() && names.has(r.name)))          // one that is here too is picked from here
+    const part = (t, l) => (l.length ? `<div class="br-h">${esc(t)}</div>${l.slice(0, 200).map(row).join('')}` : '')
+    return part('On this Mac', here) + [...new Set(far.map(r => r.remote))].map(n => part(`On ${n}`, far.filter(r => r.remote === n))).join('') || '<div class="br-h">No branch of that name</div>'
+  }
+  const at = () => g.list.find(r => r.ref === o.value())
+  const draw = () => {
+    const r = at()
+    box.innerHTML = `<button type="button" class="br-b" aria-expanded="${open}">${ICON.branch}<span class="ell${r ? '' : ' faint'}">${esc(r ? r.ref : 'Pick a branch')}</span><span class="v">${r && r.main ? 'the main folder is on it' : ''}</span>${ICON.caret}</button>` + (open ? `<div class="br-l"><div class="bf-s">${ICON.search}<input type="text" spellcheck="false" autocomplete="off" placeholder="Find a branch" value="${esc(q)}">${busy ? '<span class="spin" title="Asking the server"></span>' : ''}</div><div class="br-r">${rows()}</div></div>` : '')
+  }
+  box.addEventListener('click', e => {
+    if (e.target.closest('.br-b')) { open = !open; draw(); if (open) box.querySelector('input').focus() }
+    const b = e.target.closest('.br-i'); if (b && !b.disabled) { open = false; q = ''; o.pick(g.list.find(r => r.ref === b.dataset.ref)); draw(); box.querySelector('.br-b').focus() }
+  })
+  box.addEventListener('input', e => { e.stopPropagation(); q = e.target.value; box.querySelector('.br-r').innerHTML = rows() })
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); const b = box.querySelector('.br-i:enabled'); if (b) b.click() }
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); open = false; q = ''; draw(); box.querySelector('.br-b').focus() }
+  })
+  return { draw, set: (x, b) => { g = x || g; busy = b; const typing = box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT'; draw(); if (typing && open) { const i = box.querySelector('input'); i.focus(); i.setSelectionRange(q.length, q.length) } } }
+}
 async function openSpace(o) {
   const p = projById(o.project)
   if (!p) return
-  const g = await call('gitBranches', p.id)
+  let g = await call('projectRefs', p.id)
+  if (g && !g.head) {
+    if (!await popup(`<h3 class="round">${esc(p.name)} has no history yet</h3><p class="dim">A workspace is a branch in a folder of its own, and that takes git. This ${g.repo ? 'saves' : 'makes the folder a git repository and saves'} what is in it now as the first commit, without what a <code>.gitignore</code> leaves out. Nothing leaves this Mac.</p><div class="acts"><button class="btn" data-v="">Cancel</button><span class="grow"></span><button class="btn primary" data-v="ok">Make the first commit</button></div>`)) return
+    if (!await call('projectStart', p.id)) return
+    g = await call('projectRefs', p.id)
+  }
   if (!g) return
-  if (!g.repo) return toast(`${p.name} is not a git repo, so it has only its one folder`, 'err')
   const bees = beesIn(p).sort((x, y) => lastAt(y) - lastAt(x)), bee = o.bee || (bees[0] || S.agents[0] || {}).id
   if (!bee) return toast('Make a bee first')
-  const pr = o.link && o.link.kind === 'pr'
-  const r = await popup(`<h3 class="round">New workspace in ${esc(p.name)}</h3><p class="dim">${pr ? `The code of pull request #${o.link.number}` : 'A branch in a folder of its own'}, so nothing gets in the way of the main folder.${p.setup ? ` Runs <code>${esc(p.setup)}</code> first.` : ''}</p>
-    <label>What it is about<input type="text" name="name" maxlength="60" spellcheck="false" placeholder="Dark mode" value="${esc(o.name || '')}"></label>
-    <label>Bee<select name="bee">${beeOptions(bee)}</select></label>
-    <label>First message <span class="opt">optional</span><textarea name="first" rows="4" spellcheck="false" placeholder="What should it do?">${esc(o.first || '')}</textarea></label>
-    ${pr ? '' : `<details class="more"><summary>Branch</summary><label>Name of the branch<input type="text" name="branch" maxlength="100" class="mono" spellcheck="false" placeholder="made from the title"></label><label>Starts from<select name="base"><option value="">${esc(g.now || 'HEAD')} (where the main folder is)</option>${g.list.filter(b => b !== g.now).map(b => `<option>${esc(b)}</option>`).join('')}</select></label></details>`}
-    <div class="acts"><button class="btn" data-v="">Cancel</button><span class="grow"></span><button class="btn primary" data-v="ok">Create</button></div>`, d => { const i = d.querySelector('[name=name]'); i.focus(); i.select() })
-  if (!r) return
-  const made = await call('spaceNew', { project: p.id, name: r.name, bee: r.bee, first: r.first, branch: r.branch || '', base: r.base || '', link: o.link })
+  const pr = o.link && o.link.kind === 'pr', at = { base: g.now || '', have: '' }
+  let have = false, gone = false
+  const wait = popup(`<h3 class="round">New workspace in ${esc(p.name)}</h3><p class="dim">${pr ? `The code of pull request #${o.link.number}` : 'A branch in a folder of its own'}, so nothing gets in the way of the main folder.${p.setup ? ` Runs <code>${esc(p.setup)}</code> first.` : ''}</p>
+    ${pr ? '' : `<div class="seg wide" id="sp-kind"><button type="button" data-k="">New branch</button><button type="button" data-k="have">Existing branch</button></div>
+    <div class="fld"><span class="lab" id="sp-l"></span><div class="bsel" id="sp-b"></div><div class="hint" id="sp-h"></div></div>`}
+    <label>What it is about <span class="opt" id="sp-o">optional</span><input type="text" name="name" maxlength="60" spellcheck="false" value="${esc(o.name || '')}"></label>
+    <div class="cols">${pr ? '' : '<label id="sp-n">Name of the branch<input type="text" name="branch" maxlength="100" class="mono" spellcheck="false"></label>'}<label>Bee<select name="bee">${beeOptions(bee)}</select></label></div>
+    <label>First message <span class="opt">optional</span><textarea name="first" rows="3" spellcheck="false" placeholder="What should it do?">${esc(o.first || '')}</textarea></label>
+    <div class="acts"><button class="btn" data-v="">Cancel</button><span class="grow"></span><button class="btn primary" data-v="ok" id="sp-ok">Create</button></div>`, d => {
+    const $d = s => d.querySelector(s), name = $d('[name=name]'), slug = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50)
+    d.classList.add('sp')
+    const sync = () => {
+      const r = have && g.list.find(x => x.ref === at.have), sp = r && r.space && spaceById(r.space)
+      if (!pr) {
+        $d('#sp-l').textContent = have ? 'Branch' : 'Starts from'; $d('#sp-n').hidden = have; $d('[name=branch]').placeholder = slug(name.value) || 'made from the title'
+        for (const b of d.querySelectorAll('#sp-kind button')) b.classList.toggle('on', !!b.dataset.k === have)
+        $d('#sp-h').textContent = sp ? `This is the workspace ${sp.name}. It opens.` : r && r.at ? `It is open in ${tilde(r.at, S.home)}. The workspace uses that folder, and leaves it there when you remove it.` : r && r.remote ? `Gets a branch of the same name here that follows ${r.ref}.` : g.off ? `${g.off}. These are the branches as they were last seen.` : ''
+      }
+      $d('#sp-o').hidden = !have; name.placeholder = have ? (r && r.name) || '' : 'Dark mode'
+      $d('#sp-ok').textContent = sp ? 'Open' : 'Create'; $d('#sp-ok').disabled = have ? !r : !name.value.trim()
+    }
+    name.addEventListener('input', sync)
+    if (!pr) {
+      const pick = branchPick($d('#sp-b'), { g, have: () => have, value: () => (have ? at.have : at.base), pick: r => { at[have ? 'have' : 'base'] = r.ref; sync() } })
+      $d('#sp-kind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { have = !!b.dataset.k; pick.draw(); sync(); if (!have) name.focus(); else if (!at.have) $d('.br-b').click() } })
+      pick.draw()
+      if (g.origin) { pick.set(null, true); hive.call('projectRefs', p.id, true).then(x => { if (gone) return; if (x && !x.error && x.head) g = x; pick.set(g, false); sync() }) }          // what came to the server since
+    }
+    sync(); name.focus(); name.select()
+  })
+  const r = await wait
+  gone = true
+  if (!r || (have ? !at.have : !r.name.trim())) return
+  const made = await call('spaceNew', { project: p.id, name: r.name, bee: r.bee, first: r.first, link: o.link, ...(have ? { have: at.have } : { branch: r.branch || '', base: at.base === g.now ? '' : at.base }) })
   if (made) { beeFrom = 'project'; openBee(made.chat) }
+}
+// A project from a Git link, cloned into a folder inside the one that was used last
+async function askClone(o = {}) {
+  let to = o.parent || saved('clone-to', '') || S.settings.workspaceRoot
+  const r = await popup(`<h3 class="round">Clone a project</h3><p class="dim">Work on it starts when it is here. You can go on with something else meanwhile.</p>
+    <label>Link<input type="text" name="url" class="mono" spellcheck="false" autocomplete="off" placeholder="https://github.com/owner/name or owner/name" value="${esc(o.url || '')}"></label>
+    <div class="fld"><span class="lab">Into</span><div class="pick1"><span class="mono ell" id="cl-to"></span><button type="button" class="btn sm" id="cl-pick">Choose…</button></div></div>
+    <div class="acts"><button class="btn" data-v="">Cancel</button><span class="grow"></span><button class="btn primary" data-v="ok" id="cl-ok">Clone</button></div>`, d => {
+    const url = d.querySelector('[name=url]'), sync = () => { const n = url.value.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop(); d.querySelector('#cl-to').textContent = `${tilde(to, S.home)}/${n || '…'}`; d.querySelector('#cl-ok').disabled = !n }
+    url.addEventListener('input', sync); d.querySelector('#cl-pick').addEventListener('click', async () => { const x = await call('pickFolder'); if (typeof x === 'string' && x) { to = x; sync() } })
+    sync(); url.focus()
+  })
+  if (!r || !r.url.trim()) return
+  keep('clone-to', to)
+  const made = await call('projectClone', r.url, to)
+  if (made && made.project) { toast('It was here already'); openProject(made.project) }
+  if (made && made.id) cloneMine = made.id
+}
+let cloneMine = ''          // the one asked for last opens when it is here, unless the user is in the middle of something else
+function cloned(x) {
+  const p = projById(x.project)
+  if (!p) return
+  if (x.id === cloneMine && view !== 'bee' && !$('dialog[open]')) return openProject(p.id)
+  toast(`${p.name} is here`)
 }
 async function openSetup(id) {
   const p = projById(id), r = p && await popup(`<h3 class="round">Setup command</h3><p class="dim">Runs in every new workspace of ${esc(p.name)} before its bee starts: install the packages, copy a settings file.</p><textarea name="cmd" rows="3" class="mono" spellcheck="false" placeholder="npm install">${esc(p.setup || '')}</textarea><div class="acts"><span class="grow"></span><button class="btn" data-v="">Cancel</button><button class="btn primary" data-v="ok">Save</button></div>`)

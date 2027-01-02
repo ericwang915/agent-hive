@@ -283,6 +283,12 @@ const ICON = {
   fork: lu('<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>'),
   mic: lu('<path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>'),
   shield: lu('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'),
+  fold: lu('<path d="M3 10l2.5-2.500L3 5M3 19l2.500-2.500L3 14M10 6h11M10 12h11M10 18h11"/>'),
+  tree: lu('<path d="M8 5h13M13 12h8M13 19h8M3 10a2 2 0 0 0 2 2h3M3 5v12a2 2 0 0 0 2 2h3"/>'),
+  cloudUp: lu('<path d="M12 13v8M4 14.899A7 7 0 1 1 15.710 8h1.790a4.500 4.500 0 0 1 2.500 8.242M8 17l4-4 4 4"/>'),
+  cloudDown: lu('<path d="M12 13v8M8 17l4 4 4-4M4.393 15.269A7 7 0 1 1 15.710 8h1.790a4.500 4.500 0 0 1 2.436 8.284"/>'),
+  commit: lu('<circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/>'),
+  folderOpen: lu('<path d="M6 14l1.500-2.900A2 2 0 0 1 9.240 10H20a2 2 0 0 1 1.940 2.500l-1.540 6a2 2 0 0 1-1.950 1.500H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.900a2 2 0 0 1 1.690.900l.810 1.200a2 2 0 0 0 1.670.900H18a2 2 0 0 1 2 2v2"/>'),
   files: lu('<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706zM5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/>'),
   blocks: lu('<path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"/><rect x="14" y="2" width="8" height="8" rx="1"/>'),
   coffee: lu('<path d="M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1M6 2v2"/>'),
@@ -466,6 +472,8 @@ if (typeof marked !== 'undefined') mdRules(marked)
 const APP_LINKS = ['mailto', 'obsidian', 'vscode', 'vscode-insiders', 'cursor', 'windsurf', 'zed', 'notion', 'figma', 'linear', 'things', 'bear', 'craftdocs', 'slack', 'zoommtg', 'msteams', 'spotify']
 const MD_LINKS = new RegExp(`^(?:(?:https?|ftp|file|${APP_LINKS.join('|')}):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))`, 'i')
 // Markdown → sanitized HTML. Tables get a horizontally scrollable wrapper; local images resolve to file://
+// The icon of a file, by its name
+const fileIcon = n => (/\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic)$/i.test(n) ? ICON.image : /\.(m?[jt]sx?|cjs|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|zsh|bash|css|scss|html?|vue|svelte|sql|json|ya?ml|toml|xml|lock|env.*)$/i.test(n) ? ICON.codefile : ICON.doc)
 function renderMd(md, base, home) {
   if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') return `<p>${esc(md)}</p>`
   const tpl = document.createElement('template')
