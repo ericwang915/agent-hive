@@ -13,4 +13,4 @@ jobs:
           node-version: 22
       # The unit tests cover the pure logic. Of the dependencies they only need the Markdown reader, and no install scripts.
       - run: npm ci --omit=dev --ignore-scripts
-      - run: node test.js
+      - run: node src/test.js

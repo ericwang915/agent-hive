@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Cut one sheet (nine different characters, 3 by 3, on white) into nine pictures: <out folder>/<name>.webp
 # usage: cut_sheet.py <sheet> <out folder> <nine names in reading order, - to leave one out> [how much of the height to keep, from the top]
-# e.g. cut_sheet.py maid-3.png skins/maid 18 19 20 21 22 23 24 25 q .76      A person is cut at the chest, so the face is still a face in the sidebar.
+# e.g. cut_sheet.py maid-3.png src/skins/maid 18 19 20 21 22 23 24 25 q .76      A person is cut at the chest, so the face is still a face in the sidebar.
 # HOLES="299,216 61.5,216.5" names points of the sheet where backdrop shows through, closed in by hair or an arm: nothing else tells it from a white apron.
 # Needs Pillow, numpy and scipy.
 import sys, os, numpy as np

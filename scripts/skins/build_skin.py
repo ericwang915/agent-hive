@@ -3,11 +3,11 @@
 # and one copy per bee colour with the character's own colour (hair, body) swapped.
 # usage: SKIN_SRC=<folder with one folder per skin> build_skin.py <skin> [face or a-loop names...]
 # The source folder holds, per skin, happy.jpg … sleep.jpg (1:1, white background) and run.mp4, idle.mp4, sleep.mp4, error.mp4.
-# A skin that is not built in (see scripts/skins/pack_skin.js) is written to SKIN_OUT, outside the app's own skins/ folder.
+# A skin that is not built in (see scripts/skins/pack_skin.js) is written to SKIN_OUT, outside the app's own src/skins/ folder.
 # Needs Pillow, numpy and ffmpeg.
 import sys, os, glob, subprocess, numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-HERE = os.environ.get('SKIN_SRC') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'); OUT = os.environ.get('SKIN_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'skins')
+HERE = os.environ.get('SKIN_SRC') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'); OUT = os.environ.get('SKIN_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'skins')
 COLORS = ['#F2A97E', '#9CC9F0', '#A9D8B8', '#B8A4E8', '#F5B8CF', '#FFD27A', '#E8C48F', '#D9C2A3']
 MOODS = ['happy', 'grin', 'love', 'wow', 'flat', 'sad', 'sleep']; LOOPS = ['run', 'idle', 'sleep', 'error']
 # band: the hue range (degrees) of the part that takes the bee's colour, and the least saturation / brightness it has

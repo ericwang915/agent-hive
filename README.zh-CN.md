@@ -1,4 +1,4 @@
-<p align="center"><img src="icon.png" width="96" alt="Agent Hive 标志：蜂巢上的蜂后"></p>
+<p align="center"><img src="src/icon.png" width="96" alt="Agent Hive 标志：蜂巢上的蜂后"></p>
 <h1 align="center">Agent Hive</h1>
 <p align="center"><b>Claude Code 写，Codex 审，Gemini 测。</b><br>
 免费、开源的 Mac 应用，把你已经装好的编程 CLI 组成一支团队。<br>每个 agent 有名字、有分工、有记忆，做完交给下一个，你不在的时候也照常干活。</p>

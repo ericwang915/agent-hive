@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8">
+<!-- docs/social-preview.png: this page, 1280 x 640 -->
+<style>
+@font-face { font-family: Nunito; font-weight: 600 900; src: url(../../docs/fonts/nunito.woff2) }
+@font-face { font-family: Inter; font-weight: 400 700; src: url(../../docs/fonts/inter.woff2) }
+* { box-sizing: border-box; margin: 0 }
+body { width: 1280px; height: 640px; overflow: hidden; background: #FFF6DD; color: #2F2D29; font: 30px/1.4 Inter; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 44px 60px 46px }
+.brand { display: flex; align-items: center; gap: 16px; font: 800 38px Nunito; letter-spacing: -.02em } .brand img { width: 54px; height: 54px }
+.row { display: flex; align-items: center; gap: 22px }
+.cell { width: 300px; text-align: center } .hex { width: 250px; height: 288px; margin: 0 auto; clip-path: polygon(0 25%, 0 75%, 50% 100%, 100% 75%, 100% 25%, 50% 0); background: #F6C86B; padding: 4px } .hex div { width: 100%; height: 100%; clip-path: inherit; background: #FFFDF8; display: grid; place-items: center } .hex img { width: 222px; height: 222px }
+b { display: block; margin-top: 12px; font: 800 41px/1.15 Nunito; letter-spacing: -.02em; white-space: nowrap }
+svg { width: 62px; height: 62px; margin-bottom: 60px; fill: none; stroke: #C25F3D; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+p { color: #55524C }
+</style>
+<div class="brand"><img src="../../docs/icon.png" alt="">Agent Hive</div>
+<div class="row">
+  <div class="cell"><div class="hex"><div><img src="../../docs/skins/bee/0.webp" alt=""></div></div><b>Claude Code writes</b></div>
+  <svg viewBox="0 0 24 24"><path d="M3 9h17M16 5l4 4-4 4M21 16H4M8 12l-4 4 4 4"/></svg>
+  <div class="cell"><div class="hex"><div><img src="../../docs/skins/bee/4.webp" alt=""></div></div><b>Codex reviews</b></div>
+  <svg viewBox="0 0 24 24"><path d="M3 12h17M15 7l5 5-5 5"/></svg>
+  <div class="cell"><div class="hex"><div><img src="../../docs/skins/bee/17.webp" alt=""></div></div><b>Gemini tests</b></div>
+</div>
+<p>Your coding CLIs as one team. Free and open source for Mac.</p>

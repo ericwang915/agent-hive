@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Pack skins/<id> (as build_skin.py wrote it) into what the app installs on request: <out>/<id>.zip, a preview
+// Pack src/skins/<id> (as build_skin.py wrote it) into what the app installs on request: <out>/<id>.zip, a preview
 // picture <out>/<id>.webp, and its line in <out>/catalog.json. The three files are uploaded as assets of the
 // "skins" release; a packed skin is not shipped with the app, so its folder stays out of the repository.
-// usage: node scripts/skins/pack_skin.js <id> "<name>" "<about>" [--src skins] [--out dist-skins]
+// usage: node scripts/skins/pack_skin.js <id> "<name>" "<about>" [--src src/skins] [--out dist-skins]
 const fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process')
-const store = require('../../skinstore')
+const store = require('../../src/skinstore')
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : args.splice(i, 2)[1] }
-const src = path.resolve(opt('src', 'skins')), out = path.resolve(opt('out', 'dist-skins')), [id, name, about] = args
-if (!id || !name) { console.error('usage: pack_skin.js <id> "<name>" "<about>" [--src skins] [--out dist-skins]'); process.exit(2) }
+const src = path.resolve(opt('src', 'src/skins')), out = path.resolve(opt('out', 'dist-skins')), [id, name, about] = args
+if (!id || !name) { console.error('usage: pack_skin.js <id> "<name>" "<about>" [--src src/skins] [--out dist-skins]'); process.exit(2) }
 const m = store.meta({ id, name, about, loops: store.LOOPS })
 if (!m) { console.error(`"${id}" cannot be a skin id (lower case, 2-24 letters, not a built-in skin)`); process.exit(2) }
 ;(async () => {

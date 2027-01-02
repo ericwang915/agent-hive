@@ -3,10 +3,10 @@
   "productName": "Agent Hive",
   "version": "2.4.0",
   "description": "A macOS desktop app for running a hive of coding-agent CLIs (Claude Code, Codex, Gemini, Cursor Agent) with schedules, relay teams, group chats and a Queen that leads them.",
-  "main": "main.js",
+  "main": "src/main.js",
   "scripts": {
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
-    "test": "node test.js",
+    "test": "node src/test.js",
     "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never",
     "dist:signed": "electron-builder --mac --publish never -c.mac.identity=\"$CSC_NAME\""
   },
@@ -35,13 +35,8 @@
     "productName": "Agent Hive",
     "asar": false,
     "files": [
-      "*.js",
-      "*.html",
-      "*.css",
-      "icon.png",
-      "skins/**/*.webp",
-      "fonts/*",
-      "!test.js",
+      "src/**/*",
+      "!src/test.js",
       "package.json",
       "!node_modules/node-pty/prebuilds/win32-*",
       "!node_modules/node-pty/{deps,src,third_party,scripts,typings,binding.gyp}",
@@ -60,7 +55,7 @@
     "artifactName": "Agent-Hive-${arch}.${ext}",
     "mac": {
       "category": "public.app-category.developer-tools",
-      "icon": "icon.png",
+      "icon": "src/icon.png",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "target": [

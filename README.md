@@ -1,4 +1,4 @@
-<p align="center"><img src="icon.png" width="96" alt="Agent Hive logo: a queen bee on a honeycomb"></p>
+<p align="center"><img src="src/icon.png" width="96" alt="Agent Hive logo: a queen bee on a honeycomb"></p>
 <h1 align="center">Agent Hive</h1>
 <p align="center"><b>Claude Code writes. Codex reviews. Gemini tests.</b><br>
 A free, open-source Mac app that turns the coding CLIs you already have into a team.<br>Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.</p>

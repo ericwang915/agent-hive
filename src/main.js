@@ -3009,7 +3009,7 @@ let termSeq = 0
 function termOpen(a, cwd, cols, rows, what) {
   if ([...terms.values()].filter(t => t.bee === a.id).length >= 8) throw new Error('Eight terminals are open for this bee already. Close one first')
   const pty = require('node-pty')
-  try { fs.chmodSync(path.join(__dirname, 'node_modules', 'node-pty', 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper'), 0o755) } catch {}      // an install with scripts off leaves the helper not executable
+  try { fs.chmodSync(path.join(__dirname, '..', 'node_modules', 'node-pty', 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper'), 0o755) } catch {}      // an install with scripts off leaves the helper not executable
   const shellPath = process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : '/bin/zsh'
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'AgentHive' }
   delete env.ELECTRON_RUN_AS_NODE
