@@ -45,8 +45,8 @@ Or `brew install --cask ericwang915/tap/agent-hive`, or the disk image for [Appl
 | CLI | Command |
 |---|---|
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude` |
-| Codex | `codex` |
-| Gemini CLI | `gemini` |
+| [Codex](docs/CLIS.md#codex-cli) | `codex` |
+| [Gemini CLI](docs/CLIS.md#gemini-cli) | `gemini` |
 | Cursor Agent | `agent` or `cursor-agent` |
 | Antigravity | `agy` |
 | Grok CLI | `grok` |
@@ -54,6 +54,8 @@ Or `brew install --cask ericwang915/tap/agent-hive`, or the disk image for [Appl
 | [Hermes](https://github.com/NousResearch/hermes-agent) | `hermes` |
 | [OpenClaw](https://docs.openclaw.ai) | `openclaw`, with its Gateway running |
 | Anything else that takes a prompt | your own command line, with `{prompt}` in it |
+
+[How each one is installed and run, and what it may do →](docs/CLIS.md)
 
 `git` is used for diffs, branches and going back; the GitHub CLI (`gh`) is optional, for pull requests and issues.
 

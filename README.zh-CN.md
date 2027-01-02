@@ -45,8 +45,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 | CLI | 命令 |
 |---|---|
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude` |
-| Codex | `codex` |
-| Gemini CLI | `gemini` |
+| [Codex](docs/CLIS.zh-CN.md#codex-cli) | `codex` |
+| [Gemini CLI](docs/CLIS.zh-CN.md#gemini-cli) | `gemini` |
 | Cursor Agent | `agent` 或 `cursor-agent` |
 | Antigravity | `agy` |
 | Grok CLI | `grok` |
@@ -54,6 +54,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 | [Hermes](https://github.com/NousResearch/hermes-agent) | `hermes` |
 | [OpenClaw](https://docs.openclaw.ai) | `openclaw`，它的 Gateway 要在运行 |
 | 其他能接收提示词的工具 | 你自己写的命令行，里面带 `{prompt}` |
+
+[每个 CLI 怎么安装、怎么运行、能设哪些权限 →](docs/CLIS.zh-CN.md)
 
 `git` 用于 diff、分支和回退；GitHub CLI（`gh`）可选，用于 PR 和 issue。
 
