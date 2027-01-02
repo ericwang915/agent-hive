@@ -267,7 +267,9 @@ process.stdin.on('data', x => { b += x; for (let i; (i = b.indexOf('\\n')) >= 0;
   eq(['API Error: 529 Overloaded', 'Credit balance is too low', 'rate limit', '', undefined].map(core.brokenSession), [false, false, false, false, false])
   eq(['messages: text content blocks must be non-empty', 'messages.5.content.1: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified'].map(core.brokenSession), [true, true])
   // the report a bee writes for Queen at the end of a reply: shown as a label, the reply without it
-  const sr = common.splitReport
+  const sr = common.splitReport, sv = common.splitVerdict
+  eq(sv('One bug.\n\nVERDICT: CHANGES'), { body: 'One bug.', ok: false }); eq(sv('Fine.\n**VERDICT:** APPROVE (looks good)\n'), { body: 'Fine.', ok: true }); eq(sv('VERDICT: APPROVE'), { body: '', ok: true })
+  eq([sv('VERDICT: CHANGES\nand more'), sv('no verdict'), sv(''), sv(undefined), sv('End with VERDICT: APPROVE or not')], [null, null, null, null, null])
   eq(sr('STATUS: DONE\nSUMMARY: 用户确认问题已修复，当前没有待办任务。'), { body: '', status: 'DONE', summary: '用户确认问题已修复，当前没有待办任务。' })
   eq(sr('Fixed the bug in a.js.\n\n---\nSTATUS: DONE\nSUMMARY: Fixed it.\n'), { body: 'Fixed the bug in a.js.', status: 'DONE', summary: 'Fixed it.' })
   eq(sr('Stuck.\n\n**STATUS:** BLOCKED\n**SUMMARY:** Need the API key.**'), { body: 'Stuck.', status: 'BLOCKED', summary: 'Need the API key.' })

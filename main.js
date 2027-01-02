@@ -282,7 +282,7 @@ function log(a, e) {
   try { fs.appendFileSync(logFile(a.id), JSON.stringify(e) + '\n') } catch {}
   if (['user', 'assistant', 'tool', 'error'].includes(e.role)) {
     const rp = e.role === 'assistant' && splitReport(e.text)                    // a report for Queen at the end: preview the reply, or its summary
-    const l = first(e.role === 'assistant' ? String(rp ? rp.body || rp.summary : e.text || '').replace(/[*`]|^#+\s*/gm, '') : e.text)      // no Markdown marks in the preview
+    const l = first(e.role === 'assistant' ? String(rp ? rp.body || rp.summary : e.text || '').replace(/[*`]|^#+\s*/gm, '') : e.role === 'tool' ? String(e.text || '').split(a.workspace + '/').join('') : e.text)      // no Markdown marks in the preview, and files by their place in the folder
     if (l) a.tail = [...(a.tail || []), ((e.role === 'tool' ? '● ' : e.role === 'user' ? '> ' : '') + l).slice(0, 90)].slice(-3)
   }
   if (e.role === 'tool') noteSkills(a, e)

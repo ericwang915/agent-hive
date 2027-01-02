@@ -457,6 +457,13 @@ function splitReport(text) {
   return { body, status: lines[si].match(REPORT_ST)[1].toUpperCase(), summary: sum.join('\n').replace(/^[\s*_]+|[\s*_]+$/g, '') }
 }
 
+// A bee that reviews another one ends with "VERDICT: …", which decides whether the work goes back (core.js verdictOf). People see a label: → {body, ok}, or null
+function splitVerdict(text) {
+  const m = /(?:^|\n)[ \t]*[*_]*[ \t]*VERDICT[ \t]*[:：][ \t*_]*(APPROVE|CHANGES)\b[^\n]*$/i.exec(String(text || '').trimEnd())
+  return m && { body: text.slice(0, m.index).trim(), ok: m[1].toUpperCase() === 'APPROVE' }
+}
+const verdictTag = ok => `<div class="report"><span class="tagx s-${ok ? 'DONE' : 'NEED_INPUT'}">${ok ? 'Approved' : 'Sent back with changes'}</span></div>`
+
 // The one mark for "this is the one": in the corner of a card, at the end of a row. soft: picked, but for another time
 const tick = (title = '', soft) => `<span class="tick${soft ? ' soft' : ''}"${title ? ` title="${title}"` : ''}>${ICON.check}</span>`
 // A bare link ends where Chinese or Japanese text goes on right after it: at its punctuation, or at a letter glued to a Latin one ("…/abc的说明").
@@ -679,4 +686,4 @@ function withHint(now, text) {
 }
 
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { takeBees, beeFace, withHint, enterDoes, nextLine, mdRules, linkEnd, APP_LINKS, MD_LINKS, noMarks, permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, COURT, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }
+  module.exports = { splitVerdict, takeBees, beeFace, withHint, enterDoes, nextLine, mdRules, linkEnd, APP_LINKS, MD_LINKS, noMarks, permsOf, permAs, permHint, LEVELS, levelName, modelName, modelRows, modelAt, nearLevel, CHAT_OWN, asChat, titleFrom, chatRows, chatWaits, chatAt, esc, gentle, STATUS, RANKS, splitReport, REPORT_LABEL, rankOf, beeSvg, SKINS, COURT, SKIN_COLORS, FACES, FACE, faceAt, freeFace, setSkin, addSkins, skinFallback, skinIdx, STICKER, stickerSvg, schedText, schedKind, dayMatch, nextRun, whenText, fmtDur, fmtTok, fmtUsd, ago, tilde, resolvePath, isWeekdays, isWeekends, eventText }

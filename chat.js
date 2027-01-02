@@ -77,7 +77,8 @@ async function flushPaths() {
 
 // A reply that ends with a report for Queen (STATUS / SUMMARY lines): the reply, then a small label with the summary instead of those lines
 function replyHtml(text) {
-  const r = splitReport(text)
+  const r = splitReport(text), v = !r && splitVerdict(text)
+  if (v) return (v.body ? renderMd(v.body, baseDir(), S.home) : '') + verdictTag(v.ok)
   if (!r) return renderMd(text, baseDir(), S.home)
   const tag = `<span class="tagx s-${r.status}">${REPORT_LABEL[r.status]}</span>`
   if (!r.body) return (r.summary ? renderMd(r.summary, baseDir(), S.home) : '') + `<div class="report">${tag}</div>`
@@ -99,7 +100,7 @@ function settledAt(s, from) {
   return at
 }
 function drawLive(md, text) {
-  if (text.length < 3000 || splitReport(text)) { md._src = ''; md._n = 0; md.innerHTML = replyHtml(text); return }
+  if (text.length < 3000 || splitReport(text) || splitVerdict(text)) { md._src = ''; md._n = 0; md.innerHTML = replyHtml(text); return }
   if (!md._src || !text.startsWith(md._src)) { md._src = ''; md._n = 0 }
   const add = s => { const t = document.createElement('template'); t.innerHTML = renderMd(s, baseDir(), S.home); md.append(t.content) }, at = settledAt(text, md._src.length)
   while (md.childNodes.length > md._n) md.lastChild.remove()
@@ -148,7 +149,8 @@ function addEntry(e, live) {
   switch (e.role) {
     case 'user': {
       const tag = WHY[e.why] ? `<span class="u-tag">${esc(WHY[e.why](e))}</span>` : '', { text, files } = attsOf(e.text), long = text.length > 600 || text.split('\n').length > 8
-      node = el('step user', `${tag}${attsHtml(files)}<div class="u-box${long ? ' clip' : ''}">${esc(text)}</div>${long ? '<button class="u-more" data-ua="more">Show the whole message</button>' : ''}
+      const fb = e.why === 'feedback' && /^Review feedback from [^\n]+:\n\n([\s\S]*)\n\n(Revise the code based on this feedback\.[^\n]*)\s*$/.exec(text), said = fb ? renderMd((splitVerdict(fb[1]) || { body: fb[1] }).body, baseDir(), S.home) + `<p class="then">${esc(fb[2])}</p>` : ''          // what a reviewer wrote reads as it does in its own chat
+      node = el('step user', `${tag}${attsHtml(files)}<div class="u-box${long ? ' clip' : ''}${said ? ' md' : ''}">${said || esc(text)}</div>${long ? '<button class="u-more" data-ua="more">Show the whole message</button>' : ''}
         <div class="acts1"><time title="${esc(new Date(e.t).toLocaleString())}">${hmTime(e.t)}</time>${iconBtn('copy', 'copy', 'Copy')}${iconBtn('quote', 'quote', 'Reply to this')}${iconBtn('fork', 'fork', 'Start another chat from here')}${iconBtn('back', 'undo', 'Go back to here and edit')}</div>`)
       node.dataset.t = e.t; node._text = text
       break
