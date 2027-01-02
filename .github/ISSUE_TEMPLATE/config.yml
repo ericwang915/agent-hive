@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A question, or something you made
+    url: https://github.com/ericwang915/agent-hive/discussions
+    about: How do I …, what do you think of …, and the bees you built
+  - name: A security problem
+    url: https://github.com/ericwang915/agent-hive/security/advisories/new
+    about: Please report it in private

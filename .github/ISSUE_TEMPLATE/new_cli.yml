@@ -1,0 +1,22 @@
+name: Support another CLI
+description: A coding CLI that Agent Hive should know
+labels: [enhancement]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Its name and website
+    validations:
+      required: true
+  - type: textarea
+    id: run
+    attributes:
+      label: How is it run once, with a prompt?
+      description: The command line that answers and ends, and the flags for JSON output, the model and going on with a session, if it has them.
+      placeholder: some-cli run --json "the prompt"
+  - type: checkboxes
+    id: custom
+    attributes:
+      label: Does it work already?
+      options:
+        - label: I tried it under "Custom command" in the settings of a bee

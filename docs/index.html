@@ -3,19 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Hive: your coding agents, working as a hive</title>
-<meta name="description" content="A free, open-source Mac app that runs Claude Code, Codex, Gemini CLI, Cursor Agent and others side by side, lets them hand work to each other, and keeps them going while you are away.">
+<title>Agent Hive: Claude Code, Codex and Gemini as one team on your Mac</title>
+<meta name="description" content="A free, open-source Mac app that turns the coding CLIs you already have into a team. Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.">
 <link rel="canonical" href="https://ericwang915.github.io/agent-hive/">
-<meta property="og:title" content="Agent Hive">
-<meta property="og:description" content="Your coding agents, working as a hive. Free and open source for macOS.">
+<link rel="alternate" hreflang="en" href="https://ericwang915.github.io/agent-hive/">
+<link rel="alternate" hreflang="zh" href="https://ericwang915.github.io/agent-hive/zh/">
+<link rel="alternate" hreflang="x-default" href="https://ericwang915.github.io/agent-hive/">
+<meta property="og:title" content="Agent Hive: Claude Code, Codex and Gemini as one team on your Mac">
+<meta property="og:description" content="A free, open-source Mac app that turns the coding CLIs you already have into a team. Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.">
 <meta property="og:image" content="https://ericwang915.github.io/agent-hive/social-preview.png">
 <meta property="og:url" content="https://ericwang915.github.io/agent-hive/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Agent Hive">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#FDFCFA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1F1E1D" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.png">
 <link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Agent Hive", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 12 or later", "description": "A free, open-source Mac app that turns the coding CLIs you already have into a team. Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.", "url": "https://ericwang915.github.io/agent-hive/", "downloadUrl": "https://github.com/ericwang915/agent-hive/releases/latest", "image": "https://ericwang915.github.io/agent-hive/social-preview.png", "license": "https://opensource.org/license/mit", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "sameAs": ["https://github.com/ericwang915/agent-hive"]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, under the MIT license. You pay only for the CLIs you already use."}}, {"@type": "Question", "name": "Do I need an API key?", "acceptedAnswer": {"@type": "Answer", "text": "No. If a CLI works in your terminal, it works here, with the same login and limits: Claude Pro or Max, ChatGPT Plus, or an API key you set up there."}}, {"@type": "Question", "name": "Which agents does it run?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity, DeepSeek Harness, Grok CLI, Hermes, OpenClaw, and any command that takes a prompt. The app shows which ones it found on your Mac."}}, {"@type": "Question", "name": "Does my code leave my machine?", "acceptedAnswer": {"@type": "Answer", "text": "Not through Agent Hive. It has no server and no telemetry; on its own it only asks GitHub for new releases. Each CLI sends what it always sends to its own provider."}}, {"@type": "Question", "name": "What may an agent do on my Mac?", "acceptedAnswer": {"@type": "Answer", "text": "What you allow, for each bee: plan only, ask every time, edit files freely, or allow all. You can change it at any time from the chat. Use \"Allow all\" only in folders you trust."}}, {"@type": "Question", "name": "Can I bring an agent I already have?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Import a folder with a SOUL.md, AGENTS.md or CLAUDE.md, its memory and its skills. The folder is only read."}}, {"@type": "Question", "name": "Windows or Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet."}}]}]</script>
 <style>
 @font-face { font-family: Nunito; font-weight: 600 900; font-display: swap; src: url(fonts/nunito.woff2) format("woff2") }
 @font-face { font-family: Inter; font-weight: 400 700; font-display: swap; src: url(fonts/inter.woff2) format("woff2") }
@@ -36,7 +41,7 @@ img { display: block; max-width: 100%; height: auto }
 :focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; border-radius: 6px }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px }
 h1, h2, h3 { font-family: Nunito, Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; margin: 0 }
-h1 { font-size: clamp(38px, 6.6vw, 68px); line-height: 1.04 }
+h1 { font-size: clamp(36px, 5.6vw, 62px); line-height: 1.06 }
 h2 { font-size: clamp(28px, 3.8vw, 42px); line-height: 1.12 }
 h3 { font-size: 19px; letter-spacing: -.01em; line-height: 1.3 }
 p { margin: 0 }
@@ -45,8 +50,8 @@ nav .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; 
 nav .brand img { width: 34px }
 nav a { color: var(--ink2); text-decoration: none; font-weight: 500 }
 nav a:hover { color: var(--clay-ink) }
-.hero { text-align: center; padding: 48px 0 0 }
-.hero > p { max-width: 640px; margin: 20px auto 30px; color: var(--ink2); font-size: clamp(17px, 2vw, 20px); text-wrap: pretty }
+.hero { text-align: center; padding: 40px 0 0 }
+.hero > p { max-width: 700px; margin: 18px auto 26px; color: var(--ink2); font-size: clamp(17px, 2vw, 20px); text-wrap: pretty }
 .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px }
 .btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--card); color: var(--ink) }
 .btn:hover { border-color: var(--mute) }
@@ -57,7 +62,11 @@ nav a:hover { color: var(--clay-ink) }
 /* the bees stand on the window */
 .perch { display: flex; justify-content: center; gap: clamp(2px, 2.2vw, 30px); margin: 44px 0 -11px; position: relative; z-index: 1; pointer-events: none }
 .perch img { width: clamp(40px, 8.2vw, 92px); min-width: 0 }
-.window img { width: 100%; border-radius: 14px; box-shadow: var(--shadow) }
+.window { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--band); aspect-ratio: 1280 / 850 }
+.window video { display: block; width: 100%; height: 100% }
+.window button { position: absolute; right: 12px; bottom: 12px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink2); font: 500 13px Inter, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s }
+.window:hover button, .window button:focus-visible { opacity: 1 }
+.hero > .cap { max-width: none; margin: 14px auto 0; font-size: 14.5px; color: var(--mute); text-align: center }
 .shot { width: 100%; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow) }
 section { padding: 92px 0 0 }
 .head { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 56px; align-items: end; margin-bottom: 36px }
@@ -85,7 +94,7 @@ section { padding: 92px 0 0 }
 .facts p { color: var(--ink2); margin-top: 6px; font-size: 16px }
 .get { margin-top: 96px; padding: 56px 24px; border-radius: 22px; background: var(--band); border: 1px solid var(--line); text-align: center }
 .code { display: flex; align-items: center; gap: 14px; max-width: 800px; margin: 14px auto 0; padding: 10px 10px 10px 18px; border-radius: 12px; background: var(--code); color: #F4F0E7; text-align: left }
-.code span { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.code span { flex: 1; scrollbar-width: none; min-width: 0; overflow-x: auto; white-space: nowrap; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
 .code button { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--honey); color: #2F2D29; font: 600 14px Inter, sans-serif; cursor: pointer }
 footer { margin-top: 72px; padding: 28px 0 48px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 15px; color: var(--mute) }
 footer a { color: var(--ink2); text-decoration: none }
@@ -114,35 +123,54 @@ footer span { margin-right: auto }
   nav .opt { display: none }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+/* the first steps, the other tools, the questions */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 34px; margin: 0; padding: 0; list-style: none; counter-reset: s }
+.steps li { counter-increment: s; color: var(--ink2); font-size: 16px }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 38px; height: 44px; margin-bottom: 12px; clip-path: polygon(0 25%, 0 75%, 50% 100%, 100% 75%, 100% 25%, 50% 0); background: var(--honey); color: #2F2D29; font: 800 17px Nunito, sans-serif }
+.steps b { display: block; color: var(--ink) }
+.hero .code { margin: 18px auto 0; max-width: 520px }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--card) }
+table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 16px } th, td { padding: 15px 20px; text-align: left; vertical-align: top } th { font-size: 14px; font-weight: 600; color: var(--mute) } tr + tr { border-top: 1px solid var(--line) } tbody tr:first-child { background: var(--cell); border-top: 1px solid var(--line) } td:first-child { font-weight: 600; white-space: nowrap } td { color: var(--ink2) } td:first-child { color: var(--ink) }
+.qa { border-top: 1px solid var(--line) } .qa details { border-bottom: 1px solid var(--line) } .qa summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 60px; padding: 14px 2px; font-weight: 600; cursor: pointer; list-style: none } .qa summary::-webkit-details-marker { display: none } .qa summary::after { content: '+'; font: 600 24px/1 Nunito, sans-serif; color: var(--clay-ink) } .qa details[open] summary::after { content: '−' } .qa p { max-width: 760px; padding: 0 2px 20px; color: var(--ink2) }
+@media (max-width: 860px) { .steps { grid-template-columns: 1fr 1fr } }
+@media (max-width: 520px) { .steps { grid-template-columns: minmax(0, 1fr) } .code span { font-size: 12.5px } }
+h1 span { display: inline-block }
+.code span::-webkit-scrollbar { display: none }
+@media (min-width: 861px) { .pair { grid-template-rows: auto auto auto; row-gap: 0 } .pair > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start } }
+@media (max-width: 520px) { .cta { flex-direction: column; align-items: stretch } .cta .btn { text-align: center; justify-content: center } .perch { margin-bottom: -5px } }
 </style>
 </head>
 <body>
+<!-- written by scripts/site/build.py -->
 <div class="wrap">
   <nav>
     <a class="brand" href="./"><img src="icon.png" alt="" width="34" height="34">Agent Hive</a>
-    <a class="opt" href="#teams">Features</a>
-    <a class="opt" href="#bees">Bees</a>
-    <a class="opt" href="#install">Install</a>
-    <a href="https://github.com/ericwang915/agent-hive/blob/main/README.zh-CN.md">中文</a>
+    <a class="opt" href="#teams">Features</a><a class="opt" href="#compare">Compare</a><a class="opt" href="#questions">Questions</a><a class="opt" href="#install">Install</a>
+    <a href="zh/" lang="zh-CN">中文</a>
     <a href="https://github.com/ericwang915/agent-hive">GitHub</a>
   </nav>
 
   <header class="hero">
-    <h1>Your coding agents,<br>working as a hive</h1>
-    <p>Run Claude Code, Codex, Gemini CLI, Cursor Agent and others side by side. They hand work to each other, check it, and keep going while you are away.</p>
+    <h1><span>Claude Code writes.</span> <span>Codex reviews.</span> <span>Gemini tests.</span></h1>
+    <p>Agent Hive turns the coding CLIs you already have into a team. Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.</p>
     <div class="cta">
       <a class="btn main" id="dl" href="https://github.com/ericwang915/agent-hive/releases/latest">Download for Mac</a>
       <a class="btn" href="https://github.com/ericwang915/agent-hive">Star on GitHub</a>
     </div>
+    <div class="code"><span>brew install --cask ericwang915/tap/agent-hive</span><button type="button">Copy</button></div>
     <div class="fine">Free and open source · macOS 12 or later · <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg">Apple silicon</a> or <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg">Intel</a> · signed and notarized by Apple</div>
     <div class="perch" aria-hidden="true"><img src="skins/bee/q.webp" alt="" width="92" height="92"><img src="skins/bee/1.webp" alt="" width="92" height="92"><img src="skins/bee/3.webp" alt="" width="92" height="92"><img src="skins/bee/7.webp" alt="" width="92" height="92"><img src="skins/bee/6.webp" alt="" width="92" height="92"><img src="skins/bee/11.webp" alt="" width="92" height="92"><img src="skins/bee/9.webp" alt="" width="92" height="92"></div>
-    <div class="window"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/chat-dark.webp"><img src="shots/chat.webp" alt="Agent Hive's main window: the bees and their chats on the left, a chat with a bee called Hazel in the middle, and on the right its role, tasks and project" width="2000" height="1227"></picture></div>
+    <div class="window"><video muted loop playsinline preload="metadata" poster="shots/demo-poster.webp" aria-label="Half a minute in Agent Hive: one message goes to Hazel, who writes the change on Claude Code. Buzz reviews it on Codex and sends it back. Hazel fixes it, Buzz approves, and Mochi runs the tests on Gemini" width="1280" height="850"><source src="shots/demo-dark.mp4" type="video/mp4" media="(prefers-color-scheme: dark)"><source src="shots/demo.mp4" type="video/mp4"></video><button type="button" data-play="Play" data-pause="Pause">Play</button></div>
+    <p class="cap">The real app with a made-up shop; the agents' answers are scripted for the recording.</p>
     <div class="under" style="text-align:left">
-      <div><b>Each agent is a bee</b>A coding CLI with a name, a role, a memory and a folder of its own.</div>
-      <div><b>As many chats as you need</b>They share what the bee knows. Queue messages while it works, or go back to an earlier one with the files as they were.</div>
-      <div><b>Your own logins</b>It uses the CLIs on your Mac, with the Claude, ChatGPT or other plan you already have.</div>
+      <div><b>Each agent is a bee</b>A coding CLI with a name, a role, a memory and a folder of its own. It is there again tomorrow.</div><div><b>Your own plans</b>It runs the CLIs you are signed in to, with a Claude, ChatGPT or other plan. No API key to give away.</div><div><b>Nothing in between</b>No account, no server and no telemetry. Memory, skills and wikis are files on your Mac.</div>
     </div>
   </header>
+
+  <section>
+    <h2 style="margin-bottom:34px">From nothing to a team in a few minutes</h2>
+    <ol class="steps"><li><b>Open a project</b>Choose a folder or paste a Git link, and chat in it with any CLI you have.</li><li><b>Make a bee</b>Give it a name and a line about its job, or take a ready-made one.</li><li><b>Drag a second one onto it</b>It takes over when the first is done: reviewing, testing, whatever you write down.</li><li><b>Write one message</b>They work it out among themselves and come back with the result, or with a question.</li></ol>
+  </section>
 
   <section id="teams">
     <div class="head">
@@ -156,12 +184,7 @@ footer span { margin-right: auto }
     <div class="split">
       <div>
         <h2>Tell Queen what you want</h2>
-        <ul class="points">
-          <li><b>She hands out the work</b>Queen picks the bees, waits for their results and sums them up. Only the bees she needs wake up.</li>
-          <li><b>Or you lead the group yourself</b>Mention one bee or several, and they answer at the same time. You choose who replies to a message without a name.</li>
-          <li><b>Claude Code, Codex and Gemini in one chat</b>Each bee has its own conversation in every group. Watch what each one does, stop just one, or reply to a single answer.</li>
-          <li><b>Bees help each other</b>One can ask another a question or hand a job over, never with more rights than it has itself.</li>
-        </ul>
+        <ul class="points"><li><b>She hands out the work</b>Queen picks the bees, waits for their results and sums them up. Only the bees she needs wake up.</li><li><b>Or you lead the group yourself</b>Mention one bee or several, and they answer at the same time. You choose who replies to a message without a name.</li><li><b>Claude Code, Codex and Gemini in one chat</b>Each bee has its own conversation in every group. Watch what each one does, stop just one, or reply to a single answer.</li><li><b>Bees help each other</b>One can ask another a question or hand a job over, never with more rights than it has itself.</li></ul>
       </div>
       <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-group-dark.webp"><img class="shot" src="shots/web-group.webp" alt="A group chat: Queen sums up what Buzz and Puff found. Below, Hazel and Mochi are asked at once: Mochi has answered, and Hazel is running the tests" width="924" height="1788" loading="lazy"></picture>
     </div>
@@ -170,7 +193,7 @@ footer span { margin-right: auto }
   <section>
     <div class="head">
       <h2>From an issue to a pull request</h2>
-      <p class="lead">Open a folder or paste a Git link, and chat in it right away, with a bee or without one. Every piece of work can have a branch and a folder of its own. Write notes on the lines of a diff and send them to the bee at once. Commit, push and open the pull request; when a check fails, the bee gets the logs.</p>
+      <p class="lead">Every piece of work can have a branch and a folder of its own. Write notes on the lines of a diff and send them to the bee at once. Commit, push and open the pull request; when a check fails, the bee gets the logs.</p>
     </div>
     <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-changes-dark.webp"><img class="shot" src="shots/web-changes.webp" alt="The Changes tab: a diff in the middle, the changed files and the commit box on the right" width="1500" height="968" loading="lazy"></picture>
   </section>
@@ -180,7 +203,22 @@ footer span { margin-right: auto }
       <h2>A browser you both can see</h2>
       <p class="lead">A bee opens pages, clicks and fills in forms beside its chat, and reads the errors a page logs, so it can try what it built. It asks before it pays, sends or deletes, and hands you the browser to sign in.</p>
     </div>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-browser-dark.webp"><img class="shot" src="shots/web-browser.webp" alt="Hazel's chat, with the shop's orders page open in the browser beside it" width="1500" height="1216" loading="lazy"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-browser-dark.webp"><img class="shot" src="shots/web-browser.webp" alt="Hazel&#x27;s chat, with the shop&#x27;s orders page open in the browser beside it" width="1500" height="1216" loading="lazy"></picture>
+  </section>
+
+  <section>
+    <div class="pair">
+      <div>
+        <h2>Work that goes on without you</h2>
+        <p class="lead">At a time, on new commits, on a pull request or a failed check, or when another bee is done. A run with nothing to report stays quiet, and a daily limit holds it all in.</p>
+        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-autos-dark.webp"><img src="shots/web-autos.webp" alt="The Automations page: a daily summary of the mail, and a review for each new pull request" width="1500" height="884" loading="lazy"></picture></div>
+      </div>
+      <div>
+        <h2>Say it once, and it is remembered</h2>
+        <p class="lead">A bee writes down what you tell it, with an Undo beside it. Overnight the day's chats become memory, and steps that worked become skills. Skills nobody uses are pointed out, and you decide which ones go.</p>
+        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-memory-dark.webp"><img src="shots/web-memory.webp" alt="What Hazel has learned: exports hold what the page shows, amounts in full units, run the tests first" width="792" height="1000" loading="lazy"></picture></div>
+      </div>
+    </div>
   </section>
 
   <section>
@@ -192,28 +230,11 @@ footer span { margin-right: auto }
   </section>
 
   <section>
-    <div class="pair">
-      <div>
-        <h2>Work that goes on without you</h2>
-        <p class="lead">At a time, on new commits, on a pull request or a failed check, or when another bee is done. A run with nothing to report stays quiet, and a daily budget holds it all in.</p>
-        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-autos-dark.webp"><img src="shots/web-autos.webp" alt="The Automations page: a daily summary of the mail, and a review for each new pull request" width="1500" height="884" loading="lazy"></picture></div>
-      </div>
-      <div>
-        <h2>Say it once, and it is remembered</h2>
-        <p class="lead">A bee writes down what you tell it, with an Undo beside it. Overnight, Dreamer turns the day's chats into memory and Gardener turns them into skills, and you can talk to both. Skills nobody uses are pointed out, and you decide which ones go. All of it is files you can read and change.</p>
-        <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/web-memory-dark.webp"><img src="shots/web-memory.webp" alt="What Hazel has learned: exports hold what the page shows, amounts in full units, run the tests first" width="792" height="1000" loading="lazy"></picture></div>
-      </div>
-    </div>
-  </section>
-</div>
-
-<div class="wrap">
-  <section>
     <div class="head">
       <h2>In the colours you already like</h2>
-      <p class="lead">30 themes, most of them known from VS Code: Dracula, Nord, Monokai, Solarized, GitHub, Tokyo Night, Catppuccin and more. A theme covers the whole app, the chats and the terminal. Pick a light and a dark one, and they change when your Mac does.</p>
+      <p class="lead">30 themes, most of them known from VS Code: Dracula, Nord, Monokai, Solarized, GitHub, Tokyo Night, Catppuccin and more. A theme covers the whole app, the chats and the terminal.</p>
     </div>
-    <img class="shot" style="border: 0; border-radius: 16px" src="shots/themes.webp" alt="The same window in six themes, side by side in strips: Solarized Light, Dracula, Rosé Pine Dawn, Nord, GitHub Light and Monokai" width="1500" height="920" loading="lazy">
+    <img class="shot" style="border:0;border-radius:16px" src="shots/themes.webp" alt="The same window in six themes, side by side in strips: Solarized Light, Dracula, Rosé Pine Dawn, Nord, GitHub Light and Monokai" width="1500" height="920" loading="lazy">
   </section>
 </div>
 
@@ -308,13 +329,20 @@ footer span { margin-right: auto }
 </div>
 
 <div class="wrap">
-  <section>
-    <h2>Yours alone</h2>
-    <div class="facts">
-      <div><h3>No account, no server</h3><p>No telemetry either. On its own the app only asks GitHub for new releases. Each CLI talks to its own provider, as it does in your terminal.</p></div>
-      <div><h3>You set the limits</h3><p>Plan only, ask every time, edit freely, Auto, or allow all: for each bee, and at any time from its chat.</p></div>
-      <div><h3>Any agent</h3><p>Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity, DeepSeek Harness, Grok CLI, Hermes, OpenClaw, or any command that takes a prompt.</p></div>
+  <section id="compare">
+    <div class="head">
+      <h2>How it compares</h2>
+      <p class="lead">As of January 2027, going by what each project says about itself. Need Windows, Linux or your phone? Take Orca. Want agents that know you, have a job and hand work to each other? That is what this one is for.</p>
     </div>
+    <div class="tbl"><table>
+      <thead><tr><th scope="col">Tool</th><th scope="col">Built around</th><th scope="col">Runs on</th><th scope="col">License</th></tr></thead>
+      <tbody><tr><td>Agent Hive</td><td>A standing team: each agent has a name, a memory and a place in a chain that checks its own work</td><td>macOS</td><td>MIT</td></tr><tr><td><a href="https://github.com/stablyai/orca">Orca</a></td><td>A fleet of agents across worktrees, remote machines and your phone</td><td>macOS, Windows, Linux, mobile</td><td>MIT</td></tr><tr><td><a href="https://www.conductor.build">Conductor</a></td><td>Parallel workspaces for Claude Code, Codex and Cursor, each with its own branch; also in the cloud</td><td>macOS</td><td>Proprietary</td></tr><tr><td><a href="https://github.com/ParadevAI/Paradev">Paradev</a></td><td>Parallel workspaces, on your machine, in the cloud or on a remote one</td><td>macOS, Linux, mobile</td><td>MIT</td></tr><tr><td><a href="https://github.com/smtg-ai/claude-squad">Claude Squad</a></td><td>Many agents in one terminal, each with its own git workspace</td><td>Terminal</td><td>AGPL-3.0</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section id="questions">
+    <h2 style="margin-bottom:26px">Questions</h2>
+    <div class="qa"><details open><summary>Is it free?</summary><p>Yes, under the MIT license. You pay only for the CLIs you already use.</p></details><details><summary>Do I need an API key?</summary><p>No. If a CLI works in your terminal, it works here, with the same login and limits: Claude Pro or Max, ChatGPT Plus, or an API key you set up there.</p></details><details><summary>Which agents does it run?</summary><p>Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity, DeepSeek Harness, Grok CLI, Hermes, OpenClaw, and any command that takes a prompt. The app shows which ones it found on your Mac.</p></details><details><summary>Does my code leave my machine?</summary><p>Not through Agent Hive. It has no server and no telemetry; on its own it only asks GitHub for new releases. Each CLI sends what it always sends to its own provider.</p></details><details><summary>What may an agent do on my Mac?</summary><p>What you allow, for each bee: plan only, ask every time, edit files freely, or allow all. You can change it at any time from the chat. Use "Allow all" only in folders you trust.</p></details><details><summary>Can I bring an agent I already have?</summary><p>Yes. Import a folder with a SOUL.md, AGENTS.md or CLAUDE.md, its memory and its skills. The folder is only read.</p></details><details><summary>Windows or Linux?</summary><p>Not yet.</p></details></div>
   </section>
 
   <div class="get" id="install">
@@ -323,15 +351,13 @@ footer span { margin-right: auto }
     <div class="code"><span>curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install.sh | bash</span><button type="button">Copy</button></div>
     <p class="fine">With Homebrew</p>
     <div class="code"><span>brew install --cask ericwang915/tap/agent-hive</span><button type="button">Copy</button></div>
-    <p class="fine" style="margin-top:22px">You need at least one agent CLI, such as <code>claude</code>, <code>codex</code> or <code>gemini</code>. There is a <a href="https://github.com/ericwang915/agent-hive/releases/latest">disk image</a> too.</p>
+    <p class="fine" style="margin-top:22px">Or take the disk image for <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg">Apple silicon</a> or <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg">Intel</a>. You need at least one coding CLI, such as <code>claude</code>, <code>codex</code> or <code>gemini</code>; the app helps you get one.</p>
   </div>
 
   <footer>
     <span>Agent Hive, MIT license</span>
-    <a href="https://github.com/ericwang915/agent-hive">GitHub</a>
-    <a href="https://github.com/ericwang915/agent-hive/releases">Releases</a>
-    <a href="https://github.com/ericwang915/agent-hive/issues">Issues</a>
-    <a href="https://github.com/ericwang915/agent-hive/blob/main/README.zh-CN.md">中文说明</a>
+    <a href="https://github.com/ericwang915/agent-hive">GitHub</a><a href="https://github.com/ericwang915/agent-hive/releases">Releases</a><a href="https://github.com/ericwang915/agent-hive/discussions">Discussions</a><a href="https://github.com/ericwang915/agent-hive/blob/main/docs/FEATURES.md">All features</a>
+    <a href="zh/">中文</a>
   </footer>
 </div>
 <script>
@@ -342,6 +368,17 @@ footer span { margin-right: auto }
     if (d) document.getElementById('dl').href = 'https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-' + (d.architecture === 'arm' ? 'arm64' : 'x64') + '.dmg'
   } catch {}
 })()
+// The film runs while it is in sight, unless less motion is asked for
+{
+  const v = document.querySelector('.window video'), b = v.nextElementSibling, dark = matchMedia('(prefers-color-scheme: dark)')
+  let held = matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (dark.matches) v.poster = 'shots/demo-dark-poster.webp'
+  const say = () => { b.textContent = v.paused ? b.dataset.play : b.dataset.pause }
+  for (const k of ['play', 'pause']) v.addEventListener(k, say)
+  b.addEventListener('click', () => { held = !v.paused; held ? v.pause() : v.play().catch(() => {}) })
+  new IntersectionObserver(([x]) => { if (!x.isIntersecting) v.pause(); else if (!held) v.play().catch(() => {}) }, { threshold: .25 }).observe(v)
+  if (held) b.style.opacity = 1
+}
 document.querySelectorAll('.code button').forEach(b => b.addEventListener('click', async () => {
   const t = b.previousElementSibling
   try { await navigator.clipboard.writeText(t.textContent); b.textContent = 'Copied' } catch { getSelection().selectAllChildren(t); b.textContent = 'Selected' }

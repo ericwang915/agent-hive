@@ -1,7 +1,10 @@
-<p align="center"><img src="icon.png" width="104" alt="Agent Hive logo: a queen bee on a honeycomb"></p>
+<p align="center"><img src="icon.png" width="96" alt="Agent Hive logo: a queen bee on a honeycomb"></p>
 <h1 align="center">Agent Hive</h1>
-<p align="center"><b>Your coding agents, working as a hive.</b><br>
-A free, open-source Mac app that runs Claude Code, Codex, Gemini CLI, Cursor Agent and others side by side,<br>lets them hand work to each other, and keeps them going while you are away.</p>
+<p align="center"><b>Claude Code writes. Codex reviews. Gemini tests.</b><br>
+A free, open-source Mac app that turns the coding CLIs you already have into a team.<br>Each agent has a name, a job and a memory, hands its work to the next one, and keeps going while you are away.</p>
+<p align="center">
+  <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg"><b>Download for Apple silicon</b></a> · <a href="https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg"><b>Intel</b></a> · <a href="https://ericwang915.github.io/agent-hive/">Website</a> · <a href="docs/FEATURES.md">All features</a> · <a href="#questions">Questions</a> · <a href="README.zh-CN.md">中文</a>
+</p>
 <p align="center">
   <a href="https://github.com/ericwang915/agent-hive/releases/latest"><img src="https://img.shields.io/github/v/release/ericwang915/agent-hive?label=release&color=F0A93B" alt="latest release"></a>
   <a href="https://github.com/ericwang915/agent-hive/releases"><img src="https://img.shields.io/github/downloads/ericwang915/agent-hive/total?label=downloads&color=F0A93B" alt="total downloads"></a>
@@ -10,21 +13,16 @@ A free, open-source Mac app that runs Claude Code, Codex, Gemini CLI, Cursor Age
   <img src="https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey" alt="macOS 12 or later">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
-<p align="center">
-  <a href="https://github.com/ericwang915/agent-hive/releases/latest"><b>Download for Mac</b></a> · <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#faq">FAQ</a> · <a href="https://ericwang915.github.io/agent-hive/">Website</a> · <a href="README.zh-CN.md">中文</a>
-</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/chat-dark.webp">
-  <img src="docs/shots/chat.webp" alt="Agent Hive's main window: the bees and their chats on the left, a chat with a bee called Hazel in the middle, and on the right who Hazel is, what it is doing, its tasks and its project">
-</picture>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/demo-dark.webp"><img src="docs/shots/demo.webp" alt="Half a minute in Agent Hive: one message goes to Hazel, who writes the change on Claude Code. Buzz reviews it on Codex and sends it back with one problem. Hazel fixes it, Buzz approves, and Mochi runs the tests on Gemini"></picture></p>
+<p align="center"><sub>The real app with a made-up shop; the agents' answers are scripted for the recording.</sub></p>
 
-Each agent is a **bee**: a coding CLI with a name, a role, a memory and a folder to work in. Talk to one, chain a few so that one writes and another reviews, or tell **Queen** what you want and let her hand out the work.
+## Why a hive
 
-It uses the CLIs and logins you already have, including a Claude or ChatGPT subscription. There is no account, no server and no API key to give away.
-
-<p align="center"><img src="docs/skins.svg" width="860" alt="Five rows of nine characters: bees on top, then maids and butlers, witches and wizards, cats and dogs, and animals, sea creatures and robots"></p>
-<p align="center"><i>Ten sets with 288 characters: bees, maids, butlers, witches, wizards, cats, dogs, animals, sea creatures and robots. No two agents look alike.</i></p>
+- **A team, not a row of tabs.** Drag one agent onto another, and it takes over when that one is done. A reviewer sends the work back until it is right, across different CLIs.
+- **They remember.** Say a thing once. Each agent, here a **bee**, keeps its own memory and skills, as Markdown files you can read and change.
+- **They go on without you.** At a time, on a new commit, a pull request or a failed check. A daily limit keeps the cost in hand.
+- **Your plans, your Mac.** It runs the CLIs you are signed in to, with a Claude, ChatGPT or other plan. No account, no server, no telemetry, and no API key to give away.
 
 ## Install
 
@@ -32,9 +30,17 @@ It uses the CLIs and logins you already have, including a Claude or ChatGPT subs
 curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install.sh | bash
 ```
 
-Or `brew install --cask ericwang915/tap/agent-hive`, or the `.dmg` from the [releases page](https://github.com/ericwang915/agent-hive/releases). Signed and notarized by Apple, for Apple silicon and Intel.
+Or `brew install --cask ericwang915/tap/agent-hive`, or the disk image for [Apple silicon](https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-arm64.dmg) or [Intel](https://github.com/ericwang915/agent-hive/releases/latest/download/Agent-Hive-x64.dmg). Signed and notarized by Apple, for macOS 12 or later.
 
-You need macOS 12 or later and at least one of these on your `PATH`:
+**Your first five minutes**
+
+1. Open the app. It shows which coding CLIs it found on your Mac, and how to get one if there is none.
+2. **Open a project**, choose its folder, and chat with Claude Code, Codex or any other CLI in it. You need no bee for that.
+3. **Make a bee** when you want an agent that is there again tomorrow: a name, a line about its job, or one of the ready-made ones.
+4. **Drag a second bee onto it** and choose what it does then, such as reviewing. Write one message and watch them work.
+
+<details>
+<summary><b>Works with</b> Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity, Grok CLI, DeepSeek Harness, Hermes, OpenClaw, and any command that takes a prompt</summary>
 
 | CLI | Command |
 |---|---|
@@ -51,117 +57,101 @@ You need macOS 12 or later and at least one of these on your `PATH`:
 
 `git` is used for diffs, branches and going back; the GitHub CLI (`gh`) is optional, for pull requests and issues.
 
+</details>
+
 ## What it does
 
-### One page for each bee
-
-The chat is in the middle. Beside it are the bee's role, tasks, files, changes, browser, memory, skills and wikis.
-
-- **Several chats with one bee.** They share its role, memory and skills. Open one with ⌘T, or put two next to each other.
-- **Write on while it works.** Messages wait in a queue you can edit, reorder or send at once. What you have not sent yet is still there after a restart.
-- **One menu for the model.** Every CLI you have with its models, and how hard it thinks. Another CLI can take over a chat and is told what was said so far.
-- **Go back.** Return to an earlier message, with the files as they were, or fork from it into a second chat.
-- **See what it is doing.** Every command, file and search is a small cell, and a finished round folds into one line that opens again. Thinking shows how long it took. A sub-agent of Claude Code has a face and a name, with what it is at, its time and its tokens.
-- **See what changed.** Under each answer are the files that round touched, one click from the file or the diff.
-- **It asks when it is stuck**, with answers to pick from, and it goes on by itself when your plan's usage limit is over.
-- **Run a command yourself.** Start a message with `!`: it runs in the bee's folder, and the bee sees what came out.
-- **Keep a chat.** Copy an answer or the whole chat as Markdown, or save it as a file.
-- **Read and change what makes it itself.** The Files tab opens its `SOUL.md`, `MEMORY.md` and skills beside the files of its folder.
-- **Find your way back.** ⇧⌘T opens the chat you just closed, ⇧⌘A goes to the next one that waits for you.
-- **A terminal, a file editor and previews** of what it made, all in the bee's folder. The + menu also opens [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams) there.
+<table>
+<tr>
+<td width="42%" valign="middle">
 
 ### Teams that check their own work
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/hive-dark.webp">
-  <img src="docs/shots/hive.webp" alt="The honeycomb view: a squad of three, where Buzz reviews Hazel's work and Mochi comes after, and four bees on their own">
-</picture>
+Chain bees by dragging one onto another. They can work in parallel, merge their results, and review each other for up to three rounds. "Only when the tests fail" is a condition you can just write down.
 
-- **Drag one bee onto another** and it takes over when that one is done. Drop two on the same bee and they work in parallel; one more merges the results.
-- **Review loops across engines.** A reviewer on Codex can send work back to a writer on Claude Code until it approves, for at most three rounds.
-- **Conditions in plain words.** "Only when the tests fail": a small model checks it before the next bee starts.
+[More →](docs/FEATURES.md#teams-that-check-their-own-work)
 
-### Queen, a lead for the whole group
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-hive-dark.webp"><img src="docs/shots/rm-hive.webp" alt="The honeycomb: a squad of three, where Buzz reviews the work of Hazel and Mochi comes after"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/group-dark.webp">
-  <img src="docs/shots/group.webp" alt="A group chat: Queen gives a review to Buzz and a question to Puff and sums up what came back. Below, Hazel and Mochi are asked at once: Mochi has answered, and Hazel is running the tests">
-</picture>
+### Queen, a lead for all of them
 
-- **Tell her what you want.** She has her own place above the bees and leads all of them. She picks the bees, hands out the work, waits and sums it up. Only the bees she needs wake up.
-- **Or lead it yourself.** `@mention` one bee or several, and they answer at the same time. For a message without a name you choose who replies: whoever it is about, everyone, or always the same bee.
-- **Claude Code, Codex and Gemini in one chat.** Each bee has a conversation of its own in every group, so nothing mixes with its other work. Watch what each one is doing, stop just one, reply to a single answer, or send files to all of them.
-- **Bees ask each other** a question or hand a job over, never with more rights than the bee it came from.
+Tell Queen what you want. She picks the bees, hands out the work and sums it up. Or open a group with bees on Claude Code, Codex and Gemini, and mention the ones you want.
 
-### From a branch to a merged pull request
+[More →](docs/FEATURES.md#queen-a-lead-for-the-whole-group)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/changes-dark.webp">
-  <img src="docs/shots/changes.webp" alt="The Changes tab: a diff in the middle, the list of changed files and the commit box on the right">
-</picture>
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-group-dark.webp"><img src="docs/shots/rm-group.webp" alt="A group chat in which Queen sums up what two bees found"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
-- **Projects.** Open a folder, or paste a Git link and go on working while it is cloned. Click the project and start to chat, on Claude Code, Codex or any other CLI you have: you need no bee for that.
-- **Workspaces.** Each piece of work gets a branch and a folder of its own (a git worktree). Start one from any branch on your Mac or on the server, from a GitHub issue, or on a pull request. When your copy is behind GitHub, it begins with the newer code.
-- **Notes on the diff.** Click a line, write what should change, and send all your notes to the bee at once.
-- **Commit, push, pull, switch branches, open the pull request**, with the message written for you if you like. When a check fails, **Fix checks** hands the logs to the bee.
+### From an issue to a merged pull request
 
-### A browser of its own
+Every piece of work can have a branch and a folder of its own. Write notes on the lines of a diff, commit, push, open the pull request, and hand a failed check back to the bee.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/browser-dark.webp">
-  <img src="docs/shots/browser.webp" alt="Hazel's chat with the shop's orders page open in the browser beside it">
-</picture>
+[More →](docs/FEATURES.md#from-a-branch-to-a-merged-pull-request)
 
-- **You see what it does.** The bee opens pages, clicks and fills in forms beside the chat, and reads the errors a page logs, so it can try what it built.
-- **It asks first** before a click that looks like paying, sending or deleting. Passwords and cards are yours to type: it hands you the browser.
-- **Point at anything** on a page to put it into your message, or look at the page at phone size.
-- **For testing what it built** it can pretend a location, block or fake a network answer to see how a page copes, and save a page as PDF.
-- Sign-ins are kept apart from your own browser. To skip signing in again, copy your sign-in for one site from Chrome, Arc, Brave or Edge. Claude Code can use your Chrome too, if you switch that on.
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-changes-dark.webp"><img src="docs/shots/rm-changes.webp" alt="The Changes tab: a diff with the changed files and the commit box beside it"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
-Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl). Engines other than Claude Code use it as a shell command, and apart from Hermes need the permission "Allow all" for that. OpenClaw does not have it.
+### A browser you both can see
+
+A bee opens what it built, clicks through it and reads the errors. It asks before it pays, sends or deletes, and hands you the browser to sign in.
+
+[More →](docs/FEATURES.md#a-browser-of-its-own)
+
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-browser-dark.webp"><img src="docs/shots/rm-browser.webp" alt="A chat with the page under test open in the browser beside it"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
 ### Work that goes on without you
 
-- **Automations.** At a time, every few minutes, on new commits, on GitHub events (pull requests, comments, failed checks) or when another bee is done. Runs the Mac slept through are caught up the same day. Each can have a model of its own, so the small jobs go to a small one.
-- **Quiet when there is nothing to say.** A run with nothing to report stays out of your way, and a shell check can decide whether it starts at all.
-- **A daily budget** stops automatic runs once it is used up. Close the lid and bees pause; open it and they go on.
-- **What is left of your plans** is in the line along the bottom: the 5-hour and weekly limits of Claude Code, Codex and Antigravity (which has Gemini), and when they start again. With several Claude accounts, add them there and pick which one to use, or give a bee its own; your chats, settings and skills stay the same.
-- **Activity** shows on one page what needs you, with the buttons to answer right there.
+Schedules, new commits, GitHub events, or another bee that is done. Runs with nothing to say stay quiet, and what is left of your plans stands at the bottom of the window.
+
+[More →](docs/FEATURES.md#work-that-goes-on-without-you)
+
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-autos-dark.webp"><img src="docs/shots/rm-autos.webp" alt="The Automations page"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
 ### It remembers, and spends less
 
-- **Tell a bee once.** A lasting preference is saved in the same round, with an Undo beside it.
-- **Overnight**, **Dreamer** turns the day's chats into memory and **Gardener** turns steps that worked into skills. Each line shows what it rests on, and you can take it off.
-- **Skills that earn their place.** The Skills page shows how often each one was opened. Gardener names the ones nobody uses, the ones that are there twice and the ones that are out of date. You decide, and what you put away can be brought back.
-- **Talk to them too.** Ask Dreamer what the hive knows about you, or to forget something. Ask Gardener to write down what a bee just did. They are in the **Court** at the top of the sidebar, with Queen and the Librarian, and each says what it is for when you open it.
-- **Role, memory and skills are files** you can read and edit, for one bee, one project or the whole hive.
-- **Fewer tokens.** Sessions are compacted before they get expensive, and MCP servers a bee does not need are left out. In a measured three-round task a bee carried about 30% less context per round than plain `claude -p` with the same setup (29k against 44k tokens).
+Overnight, the chats of the day become memory, and steps that worked become skills. Skills nobody uses are pointed out. Long chats are summed up before they get expensive.
+
+[More →](docs/FEATURES.md#it-remembers-and-spends-less)
+
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-memory-dark.webp"><img src="docs/shots/rm-memory.webp" alt="What a bee has learned, line by line"></picture></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
 
 ### Wikis they can look things up in
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/shots/wiki-dark.webp">
-  <img src="docs/shots/wiki.webp" alt="The Wiki page: the tea shop's wiki with its pages on the left and a graph of how they are linked">
-</picture>
+Add links, notes and files. The Librarian turns them into short pages that link to each other and name their sources, and the bees answer from them.
 
-- **Add a link, a text or a file** (PDF, Word, Markdown, web page). The **Librarian**, a built-in bee, works it into short pages that link to each other, and every page says which sources it rests on.
-- **You choose who can use a wiki:** every bee, some of them, or the bees of a project. A bee is only told about its own wikis and can only search those.
-- **See how it hangs together.** A graph shows which pages are linked, which ones everything depends on, what stands alone and what is still missing. Click a page to open it, or a gap to fill it.
-- **Bees answer from it.** What you write is looked up first, by words and, if you turn it on, by meaning, so a question in Chinese finds a page in English. Answers link the pages they used. A good answer goes back into the wiki with one click.
-- **Kept in order.** Write your own rules for a wiki, or let the Librarian check it for contradictions, outdated statements and missing links. Only you and the Librarian change pages.
-- **When two sources disagree**, both stay on the page and you are asked which is right. Lines you write on a page stay when it is worked on again.
-- **Plain Markdown files** in `~/AgentHive/wiki/`. This is a take on Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). Each source you add, and each check, costs one short run of your default CLI.
-- **Search by meaning is a model on your Mac**: [Bekko](https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m) (MIT), one download of 165 MB from Hugging Face when you turn it on, about 1 GB of memory while it is in use. It runs with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) and [tokenizers.js](https://github.com/huggingface/tokenizers.js).
+[More →](docs/FEATURES.md#wikis-they-can-look-things-up-in)
 
-### A look of your own
+</td>
+<td width="58%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/shots/rm-wiki-dark.webp"><img src="docs/shots/rm-wiki.webp" alt="A wiki with its pages in a list and a graph of how they are linked"></picture></td>
+</tr>
+</table>
 
-<p align="center"><img src="docs/shots/themes.webp" alt="The same window in six themes, side by side in strips: Solarized Light, Dracula, Rosé Pine Dawn, Nord, GitHub Light and Monokai"></p>
+Also: several chats with one bee, going back to an earlier message with the files as they were, switching the CLI in the middle of a chat, a terminal and a file editor, and [30 colour themes](docs/FEATURES.md#a-look-of-your-own). [All features →](docs/FEATURES.md)
 
-- **30 colour themes**, most of them known from VS Code: Dark Modern, GitHub, Monokai, Dracula, One Dark Pro, Nord, Tokyo Night, Catppuccin, Solarized, Gruvbox, Rosé Pine, high contrast and more. A theme covers the whole app, the chats and the terminal, and text that would be too faint on it is made stronger.
-- **⌘K ⌘T** lists the themes and shows each one as you move through the list. Pick a light and a dark one, and they change when the Mac does.
-- **Ten sets of characters.** Choose one for the whole hive, or give a single bee a look from any set.
-
-The colours come from [VS Code](https://github.com/microsoft/vscode) and, for the themes of other authors, from the collection [tm-themes](https://github.com/shikijs/textmate-grammars-themes).
+<p align="center"><img src="docs/skins.svg" width="860" alt="Five rows of nine characters: bees on top, then maids and butlers, witches and wizards, cats and dogs, and animals, sea creatures and robots"></p>
+<p align="center"><i>No two agents look alike: ten sets with 288 characters.</i></p>
 
 ## Safety and privacy
 
@@ -172,21 +162,23 @@ The colours come from [VS Code](https://github.com/microsoft/vscode) and, for th
 
 ## How it compares
 
-As of November 2026. Check each project for its current features.
+As of January 2027, going by what each project says about itself.
 
-| Tool | Built around | Good fit when |
-|---|---|---|
-| **Agent Hive** | A standing team with roles, memory, schedules, a lead and review loops. Open source, macOS. | You want agents that keep working and hand work to each other, in one window. |
-| [Conductor](https://www.conductor.build) | Parallel workspaces, one git worktree for each agent. Proprietary, macOS. | You start many independent tasks on one repository and review each branch. |
-| [Claude Squad](https://github.com/smtg-ai/claude-squad) | A terminal UI on tmux, one git worktree for each agent. Open source. | You live in the terminal. |
-| [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) | A board of tasks that agents pick up. Open source. | You think in tickets. |
-| Claude Code agent teams | Several Claude Code instances that message each other. | You use only Claude Code and want one task split up. |
+| Tool | Built around | Runs on | License |
+|---|---|---|---|
+| **Agent Hive** | A standing team: each agent has a name, a memory and a place in a chain that checks its own work | macOS | MIT |
+| [Orca](https://github.com/stablyai/orca) | A fleet of agents across worktrees, remote machines and your phone | macOS, Windows, Linux, mobile | MIT |
+| [Conductor](https://www.conductor.build) | Parallel workspaces for Claude Code, Codex and Cursor, each with its own branch; also in the cloud | macOS | Proprietary |
+| [Paradev](https://github.com/ParadevAI/Paradev) | Parallel workspaces, on your machine, in the cloud or on a remote one | macOS, Linux, mobile | MIT |
+| [Claude Squad](https://github.com/smtg-ai/claude-squad) | Many agents in one terminal, each with its own git workspace | Terminal | AGPL-3.0 |
 
-## FAQ
+Need Windows, Linux or your phone? Take Orca. Want agents that know you, have a job and hand work to each other? That is what this one is for.
+
+## Questions
 
 **Is it free?** Yes, under the MIT license. You pay only for the CLIs you already use.
 
-**Do I need an API key?** No. If a CLI works in your terminal, it works as a bee, with the same login and limits: Claude Pro or Max, ChatGPT Plus, or an API key you set up there.
+**Do I need an API key?** No. If a CLI works in your terminal, it works here, with the same login and limits: Claude Pro or Max, ChatGPT Plus, or an API key you set up there.
 
 **Does my code leave my machine?** Not through Agent Hive. Each CLI sends what it always sends to its own provider.
 
@@ -196,7 +188,7 @@ As of November 2026. Check each project for its current features.
 
 **Windows or Linux?** Not yet.
 
-## Build it yourself
+## Help build it
 
 ```bash
 git clone https://github.com/ericwang915/agent-hive.git
@@ -205,7 +197,9 @@ npm install
 npm start
 ```
 
-Plain HTML, CSS and JavaScript on Electron: no framework and no build step. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out and how to add an engine. Issues and pull requests are welcome, and a ⭐ helps other people find the hive.
+Plain HTML, CSS and JavaScript on Electron: no framework and no build step. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out and how to add a CLI, which is often a few lines. Ideas and questions are welcome in [Discussions](https://github.com/ericwang915/agent-hive/discussions), bugs in [Issues](https://github.com/ericwang915/agent-hive/issues).
+
+If Agent Hive is useful to you, a ⭐ helps other people find it.
 
 ## License
 

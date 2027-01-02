@@ -1,0 +1,43 @@
+name: Something does not work
+description: A crash, a wrong result, or something that looks broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? A picture helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be seen again?
+      placeholder: |
+        1. Open …
+        2. Click …
+  - type: input
+    id: version
+    attributes:
+      label: Agent Hive version
+      description: Settings, Updates
+      placeholder: 2.4.0
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS version and chip
+      placeholder: macOS 15.2, Apple silicon
+  - type: input
+    id: cli
+    attributes:
+      label: The CLI and its version
+      description: If an agent was involved, for example `claude --version`
+      placeholder: Claude Code 2.1.358
+  - type: textarea
+    id: log
+    attributes:
+      label: What the chat says
+      description: The part of the chat where it went wrong. Take out anything private first.
+      render: text
