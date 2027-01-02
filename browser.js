@@ -4,9 +4,9 @@
 const { WebContentsView, BaseWindow, Menu, session, net, dialog, shell, clipboard, nativeImage } = require('electron')
 const fs = require('fs'), path = require('path')
 const { fileURLToPath, pathToFileURL } = require('url')
-const T = require('./browsertools')
+const T = require('./browsertools'), CK = require('./chromecookies')
 
-const W = 1280, H = 800, TABS = 8, IDLE = 30 * 60000, WORLD = 1717, LOG = 300, BOXES = 5
+const W = 1280, H = 800, RULES = 20, TABS = 8, IDLE = 30 * 60000, WORLD = 1717, LOG = 300, BOXES = 5
 const SIZES = { phone: [390, 844], tablet: [820, 1180] }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const within = (p, ms, or) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r(or), ms) })]).finally(() => clearTimeout(t)) }
@@ -30,8 +30,9 @@ module.exports = deps => {
     // a server on this Mac signs its own certificate (https://localhost:3000): nobody sits in between, so it is taken as it is
     ses.setCertificateVerifyProc((req, cb) => cb(/^(localhost|[\w.-]+\.localhost|127(\.\d+){3}|\[?::1\]?)$/i.test(req.hostname) ? 0 : -3))
     const may = p => p === 'clipboard-sanitized-write' || p === 'fullscreen'
-    ses.setPermissionRequestHandler((wc, p, cb) => cb(may(p)))
-    ses.setPermissionCheckHandler((wc, p) => may(p))
+    const there = (wc, p) => p === 'geolocation' && !!(bOf(wc) || {}).geo          // where it is, only while a bee pretends a place: never where this Mac really is
+    ses.setPermissionRequestHandler((wc, p, cb) => cb(may(p) || there(wc, p)))
+    ses.setPermissionCheckHandler((wc, p) => may(p) || there(wc, p))
     // a file on this Mac is only served from a folder a chat with a browser works in: a page out of a downloaded project could read the whole disk otherwise
     ses.protocol.handle('file', req => {
       let f = ''
@@ -56,6 +57,7 @@ module.exports = deps => {
   const get = id => { let b = all.get(id); if (!b) all.set(id, b = { id, tabs: [], cur: 0, held: false, hand: null, doing: '', news: [], file: '', size: '', errs: 0, q: Promise.resolve(), at: Date.now() }); return b }
   const tabNew = (url, title) => ({ n: ++seq, url: url || '', title: title || '', icon: '', err: '', last: 0, log: [], errs: 0 })
   const cur = b => b.tabs.find(t => t.n === b.cur)
+  const bOf = wc => wc && [...all.values()].find(x => x.tabs.some(t => t.view && t.view.webContents === wc))
   const wcOf = t => (t && t.view && !t.view.webContents.isDestroyed() ? t.view.webContents : null)
   // a page of the web, or a file inside the folder the chat works in
   const inDir = (f, dir) => { try { return !!dir && fs.realpathSync(f).startsWith(fs.realpathSync(dir) + path.sep) } catch { return false } }
@@ -124,12 +126,28 @@ module.exports = deps => {
       if (bee) b.news.push(`The page showed a box: ${JSON.stringify(String(p.message).slice(0, 300))}, answered ${yes ? 'OK' : 'Cancel'}`)
       cdp(wc, 'Page.handleJavaScriptDialog', { accept: yes }).catch(() => {})
     })
+    wc.debugger.on('message', (e, m, p) => {          // a request one of the bee's rules is about
+      if (m !== 'Fetch.requestPaused') return
+      const r = (b.rules || []).find(x => T.fits(x.url, p.request.url)), go = (k, o) => wc.debugger.sendCommand(k, { requestId: p.requestId, ...o }).catch(() => {})
+      if (r) r.n++
+      if (r && r.action === 'block') return go('Fetch.failRequest', { errorReason: 'BlockedByClient' })
+      // an answer of the bee's own would be a script of its own on a site the user is signed in to: only on its own pages
+      if (r && T.isLocal(wc.getURL())) return go('Fetch.fulfillRequest', { responseCode: r.status, responseHeaders: [{ name: 'content-type', value: r.type }, { name: 'access-control-allow-origin', value: '*' }, { name: 'cache-control', value: 'no-store' }], body: Buffer.from(r.body).toString('base64') })
+      go('Fetch.continueRequest')
+    })
     cdp(wc, 'Page.enable').catch(() => {})
     return wc
   }
+  // What a bee set up for testing, put on a page: a pretended place, and the requests it blocks or answers
+  async function tune(b, wc) {
+    const d = (m, p) => wc.debugger.sendCommand(m, p || {}).catch(() => {})
+    await d(b.geo ? 'Emulation.setGeolocationOverride' : 'Emulation.clearGeolocationOverride', b.geo ? { latitude: b.geo[0], longitude: b.geo[1], accuracy: 20 } : {})
+    await d((b.rules || []).length ? 'Fetch.enable' : 'Fetch.disable', (b.rules || []).length ? { patterns: b.rules.map(r => ({ urlPattern: r.url.includes('*') ? r.url : `*${r.url}*` })) } : {})
+  }
+  const tuneAll = async b => { for (const t of b.tabs) { const wc = wcOf(t); if (wc) { await cdp(wc, 'Page.enable').catch(() => {}); await tune(b, wc) } } tell(b) }
   // Through the debugger come real clicks and keys, whether the page is on screen or not. It lets go when a page crashes: taken up again on the next call
   async function cdp(wc, m, p) {
-    if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); await wc.debugger.sendCommand('Page.enable'); await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }) }
+    if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); await wc.debugger.sendCommand('Page.enable'); await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); const b = bOf(wc); if (b && (b.geo || (b.rules || []).length)) await tune(b, wc) }
     return wc.debugger.sendCommand(m, p || {})
   }
   function live(b, t) {          // a tab that was put to sleep loads its page again
@@ -170,7 +188,7 @@ module.exports = deps => {
   }
 
   // ───────── What the window shows ─────────
-  const pub = id => { const b = all.get(id), w = b && wcOf(cur(b)), t = b && cur(b); return { id, tabs: b ? b.tabs.map(t => ({ n: t.n, url: t.url, title: t.title, icon: t.icon, err: t.err, busy: !!t.busy })) : [], cur: b ? b.cur : 0, held: !!b && b.held, hand: b ? b.hand : null, doing: b ? b.doing : '', file: b ? b.file : '', size: b ? b.size : '', picking: !!(b && b.picking), errs: t ? t.errs : 0, back: !!w && w.navigationHistory.canGoBack(), fwd: !!w && w.navigationHistory.canGoForward() } }
+  const pub = id => { const b = all.get(id), w = b && wcOf(cur(b)), t = b && cur(b); return { id, tabs: b ? b.tabs.map(t => ({ n: t.n, url: t.url, title: t.title, icon: t.icon, err: t.err, busy: !!t.busy })) : [], cur: b ? b.cur : 0, held: !!b && b.held, hand: b ? b.hand : null, doing: b ? b.doing : '', file: b ? b.file : '', size: b ? b.size : '', picking: !!(b && b.picking), geo: (b && b.geo) || null, rules: b && b.rules ? b.rules.length : 0, errs: t ? t.errs : 0, back: !!w && w.navigationHistory.canGoBack(), fwd: !!w && w.navigationHistory.canGoForward() } }
   const timers = new Map()
   function tell(b) { keep(); if (!timers.has(b.id)) timers.set(b.id, setTimeout(() => { timers.delete(b.id); deps.send('browser', pub(b.id)) }, 40)) }
   const key2 = (b, key) => { const w = deps.win(); if (w) { w.webContents.focus(); deps.send('browser-key', { id: b.id, key }) } }
@@ -215,6 +233,8 @@ module.exports = deps => {
     hold: b => { b.held = true; b.told = false }, release: (b, note) => { b.held = false; if (b.hand) { b.note = String(note || '').slice(0, 500); deps.hand(b.id, '') } b.hand = null; if (b.free) b.free('back') },
     out: b => { const t = cur(b); if (t && /^https?:/.test(t.url)) shell.openExternal(t.url) }, file: b => { if (b.file) shell.showItemInFolder(b.file) },
     size: (b, s) => resize(b, s),
+    plain: async b => { b.geo = null; b.rules = []; await tuneAll(b) },          // the user ends what the bee set up for testing
+    pdf: async b => { const wc = wcOf(cur(b)); if (!wc) return; b.file = await pdf(wc, path.join(downloads(), b.id)); shell.showItemInFolder(b.file) },
     clear: async () => { await sess().clearStorageData(); await sess().clearCache() },
     // the user points at something on the page; what it is goes into the message they are writing
     point: async b => {
@@ -224,6 +244,27 @@ module.exports = deps => {
       b.picking = true; tell(b); wc.focus()
       run(wc, T.PAGE.pick(t.last), 120000).catch(() => { run(wc, T.PAGE.unpick()).catch(() => {}); return null }).then(r => { b.picking = false; tell(b); if (r) { t.last = r.last; deps.send('browser-say', { id: b.id, text: toldText(r) }) } })
     },
+  }
+  async function pdf(wc, dir, name) {
+    const data = await within(wc.printToPDF({ printBackground: true }), 30000, null)
+    if (!data) throw new Error('The page could not be made into a PDF')
+    const base = (String(name || '').replace(/\.pdf$/i, '') || wc.getTitle() || T.hostOf(wc.getURL()) || 'page').replace(/[\/\\:*?"<>|\x00-\x1f]+/g, ' ').replace(/^[\s.]+/, '').trim().slice(0, 80) || 'page'
+    fs.mkdirSync(dir, { recursive: true })
+    let to = path.join(dir, base + '.pdf')
+    for (let i = 2; fs.existsSync(to); i++) to = path.join(dir, `${base} ${i}.pdf`)
+    fs.writeFileSync(to, data)
+    return to
+  }
+  // The user's own sign-in for the site in front, out of their browser. n: which of sources()
+  const sources = () => CK.sources((deps.chrome || {}).root).map(s => ({ label: s.label }))
+  async function borrow(id, n) {
+    const b = get(id), t = cur(b), wc = wcOf(t), src = CK.sources((deps.chrome || {}).root)[+n], host = wc && /^https?:/.test(wc.getURL()) ? new URL(wc.getURL()).hostname : ''
+    if (!src || !CK.siteOf(host)) throw new Error('Open a page of the site first')
+    const list = await CK.cookies(src, host, deps.chrome || {})
+    let done = 0
+    for (const c of list) { const { host: h, domain, ...o } = c; await sess().cookies.set({ ...o, ...(domain ? { domain } : {}), url: `http${c.secure ? 's' : ''}://${h}${c.path}` }).then(() => done++, () => {}) }
+    if (done) wc.reload()
+    return { n: done, site: CK.siteOf(host), from: src.label }
   }
   function resize(b, s) {
     b.size = SIZES[s] ? s : ''
@@ -279,7 +320,7 @@ module.exports = deps => {
 
   async function doIt(chat, b, name, a, stopped, onClose) {
     const plan = chat.permission === 'plan'
-    if (plan && ['browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_eval', 'browser_upload'].includes(name)) throw new Error('Not allowed while planning: you can open and read pages')
+    if (plan && ['browser_click', 'browser_type', 'browser_select', 'browser_press', 'browser_eval', 'browser_upload', 'browser_pdf', 'browser_location', 'browser_intercept'].includes(name)) throw new Error('Not allowed while planning: you can open and read pages')
     if (name === 'browser_open') {
       const url = T.address(a.url)
       if (!url || !mayGo(b, url)) throw new Error('Only web pages, and files inside your folder')
@@ -288,6 +329,8 @@ module.exports = deps => {
       const bad = await within(wc.loadURL(url).then(() => '', e => (e.code === 'ERR_ABORTED' ? '' : e.code || String(e.message))), 20000, '')
       if (bad) throw new Error(`Could not open ${url}: ${bad}`)
       await settle(wc)
+      if (!wc.getURL()) { await sleep(1500); await settle(wc) }          // slow to start: nothing is there yet
+      if (!wc.getURL()) throw new Error(`${url} did not open in time. Try again`)
       return `Opened ${where(wc)}`
     }
     if (name === 'browser_tabs') {
@@ -308,6 +351,28 @@ module.exports = deps => {
       if (how !== 'back') throw new Error('Stopped')
       const note = b.note; b.note = ''
       return `The user gave the browser back.${note ? ` They say: ${note}` : ''}${wcOf(cur(b)) ? `\nNow on: ${where(wcOf(cur(b)))}` : ''}`
+    }
+    if (name === 'browser_location') {
+      const lat = +a.latitude, lon = +a.longitude
+      if (a.off) b.geo = null
+      else if (a.latitude === undefined || a.longitude === undefined || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) throw new Error('Give latitude (-90 to 90) and longitude (-180 to 180), or off: true')
+      else b.geo = [lat, lon]
+      await tuneAll(b)
+      return b.geo ? `Pages now find the browser at ${lat}, ${lon}. A page that is open asks again after a reload` : 'No pretended place any more'
+    }
+    if (name === 'browser_intercept') {
+      b.rules = b.rules || []
+      const url = String(a.url || '').trim().slice(0, 500), op = a.action || (url ? 'block' : ''), wc = wcOf(cur(b))
+      if (op === 'off') b.rules = url ? b.rules.filter(r => r.url !== url) : []
+      else if (op) {
+        if (!url) throw new Error('Say which requests: url')
+        if (op === 'reply' && !(wc && T.isLocal(wc.getURL()))) throw new Error('Requests are only answered on your own pages: localhost, or a file in your folder. On other sites they can be blocked')
+        b.rules = b.rules.filter(r => r.url !== url)
+        if (b.rules.length >= RULES) throw new Error(`There are ${RULES} rules already: drop one first`)
+        b.rules.unshift({ url, action: op === 'reply' ? 'reply' : 'block', status: Math.max(100, Math.min(599, Math.round(+a.status) || 200)), body: String(a.body === undefined ? '' : a.body).slice(0, 500000), type: String(a.content_type || 'application/json').slice(0, 100), n: 0 })
+      }
+      if (op) await tuneAll(b)
+      return (b.rules.map(r => `${r.url} → ${r.action === 'block' ? 'blocked' : `answered with ${r.status}, ${r.type}, ${r.body.length} characters`}${r.n ? ` (${r.n} so far)` : ''}`).join('\n') || 'No rules: pages get what the network gives') + (op && op !== 'off' ? '\nIt holds for requests from now on: reload the page to see it from the start' : '')
     }
     if (name === 'browser_viewport') { if (a.size !== 'desktop' && !SIZES[a.size]) throw new Error('The size is phone, tablet or desktop'); resize(b, a.size); const t = cur(b), wc = wcOf(t); if (wc) { await sleep(300); await settle(wc) } return `Pages are shown ${SIZES[a.size] ? `the size of a ${a.size}, ${SIZES[a.size].join(' × ')}` : 'at full size again'}` }
     const t = cur(b)
@@ -368,6 +433,7 @@ module.exports = deps => {
         if (!s) throw new Error('No picture could be taken')
         return { text: `${where(wc)}, ${w} × ${h}`, image: nativeImage.createFromBuffer(Buffer.from(s.data, 'base64')).resize({ width: w, height: h }).toJPEG(75).toString('base64') }          // one pixel of the picture is one of the page
       }
+      case 'browser_pdf': return `Saved as ${await pdf(wc, deps.dirOf(b.id), a.name)}`
       case 'browser_wait': {
         const ms = Math.max(1, Math.min(120, +a.seconds || 10)) * 1000
         if (!a.text) { await settle(wc, 600, ms); return `Now on: ${where(wc)}` }
@@ -437,5 +503,5 @@ module.exports = deps => {
   const hide = () => { want = null; away() }
   // What the user writes in the chat reaches a bee that waits for them here → did one wait?
   const said = (id, text) => { const b = all.get(id); if (!b || !b.free) return false; b.free({ say: text }); return true }
-  return { tool, said, view, user, pub, gone, hide, load, logOf }
+  return { tool, said, view, user, pub, gone, hide, load, logOf, sources, borrow }
 }

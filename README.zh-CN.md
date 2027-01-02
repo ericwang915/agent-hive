@@ -112,7 +112,8 @@ curl -fsSL https://raw.githubusercontent.com/ericwang915/agent-hive/main/install
 - **它做什么你都看得见。** 蜜蜂在聊天旁边打开网页、点击、填表，也能读到页面的报错，所以做完的东西可以自己试。
 - **先问再点。** 看起来像付款、发送、删除的点击都会先等你同意。密码和卡号由你来输：它会把浏览器交给你。
 - **指给它看。** 在页面上点一下某个东西，就放进你的消息里；也能按手机尺寸查看页面。
-- 登录状态和你自己的浏览器分开。Claude Code 也可以用你的 Chrome，需要你手动打开。
+- **测试自己做的页面时**，它能模拟定位、拦截或伪造网络响应来看页面怎么应对，也能把页面存成 PDF。
+- 登录状态和你自己的浏览器分开。不想再登一次的话，可以把某个网站的登录从 Chrome、Arc、Brave 或 Edge 复制过来。Claude Code 也可以用你的 Chrome，需要你手动打开。
 
 思路和部分代码来自 [fishbowl](https://github.com/ericwang915/fishbowl)。Claude Code 以外的引擎把它当作 shell 命令使用，除了 Hermes 都需要“Allow all”权限。OpenClaw 没有浏览器。
 

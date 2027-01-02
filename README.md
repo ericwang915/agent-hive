@@ -112,7 +112,8 @@ The chat is in the middle. Beside it are the bee's role, tasks, files, changes, 
 - **You see what it does.** The bee opens pages, clicks and fills in forms beside the chat, and reads the errors a page logs, so it can try what it built.
 - **It asks first** before a click that looks like paying, sending or deleting. Passwords and cards are yours to type: it hands you the browser.
 - **Point at anything** on a page to put it into your message, or look at the page at phone size.
-- Sign-ins are kept apart from your own browser. Claude Code can use your Chrome too, if you switch that on.
+- **For testing what it built** it can pretend a location, block or fake a network answer to see how a page copes, and save a page as PDF.
+- Sign-ins are kept apart from your own browser. To skip signing in again, copy your sign-in for one site from Chrome, Arc, Brave or Edge. Claude Code can use your Chrome too, if you switch that on.
 
 Built on ideas and code from [fishbowl](https://github.com/ericwang915/fishbowl). Engines other than Claude Code use it as a shell command, and apart from Hermes need the permission "Allow all" for that. OpenClaw does not have it.
 

@@ -2801,6 +2801,8 @@ function ipc() {
   handle('chromeExt', () => chromeExt())
   handle('browser', id => web.pub(need(id).id))
   handle('browserLog', id => web.logOf(need(id).id))
+  handle('browserSources', () => web.sources())
+  handle('browserBorrow', (id, n) => web.borrow(need(id).id, n))          // only from the window: the user's own sign-in for a site, out of their browser
   handle('browserView', (id, r, covered) => web.view(id && need(id).id, r, covered))
   handle('browserDo', (id, what, arg) => web.user(need(id).id, String(what || ''), arg))
   // the user installed a CLI while the app was open: read PATH from the login shell again

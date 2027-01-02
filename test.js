@@ -1153,13 +1153,24 @@ fs.rmSync(tmp, { recursive: true, force: true })
 }
 { // the built-in browser: addresses, what needs an OK, what is never typed, and that its scripts parse
   const w = require('./browsertools'), ok = (kind, name, o) => !w.risky({ kind, name, ...o })
-  // the same tools as a shell command, for the engines without tools
+  // which requests a rule of browser_intercept is about
+  eq([w.fits('*/api/cart*', 'http://a.b/api/cart?x=1'), w.fits('tracker.js', 'https://x.y/tracker.js?1'), w.fits('*/api/cart', 'http://a.b/api/carts'), w.fits('a.b/c', 'http://aXb/c')], [true, true, false, false])
+  eq(w.cliArgs(['intercept', '*/api/*', 'reply', 'status=500', 'body={"a":1}']), { tool: 'browser_intercept', args: { url: '*/api/*', action: 'reply', status: 500, body: '{"a":1}' } })
+  eq(w.cliArgs(['location', '48.85', '2.35']), { tool: 'browser_location', args: { latitude: 48.85, longitude: 2.35 } })
+  { // a sign-in out of the user's browser: which site, and the way that browser keeps a cookie
+    const c = require('./chromecookies'), k = c.keyOf('pw')
+    eq(['mail.google.com', 'github.com', 'shop.example.co.uk', 'www.taobao.com.cn', 'localhost', '127.0.0.1', "a.b' or 1=1 --"].map(c.siteOf), ['google.com', 'github.com', 'example.co.uk', 'taobao.com.cn', '', '', ''])
+    eq([c.open(c.seal('héllo', k, 24, '.a.b'), k, 24), c.open(c.seal('old', k, 18), k, 18), c.open(Buffer.alloc(0), k, 24)], ['héllo', 'old', ''])
+    let bad = ''; try { c.open(Buffer.from('v20xxxxxxxxxxxxxxxxxxx'), k, 24) } catch (e) { bad = e.message }
+    eq(/not known/.test(bad), true)
+    eq(c.sources('/nonexistent'), [])
+  }
   eq(w.cliArgs(['type', '3', 'hi there', 'submit=true']), { tool: 'browser_type', args: { element: 3, text: 'hi there', submit: true } })
   eq(w.cliArgs(['click', 'x=10', 'y=20']), { tool: 'browser_click', args: { x: 10, y: 20 } })
   eq(w.cliArgs(['open', 'example.com']), { tool: 'browser_open', args: { url: 'example.com' } })
   let none = ''; try { w.cliArgs(['nonsense']) } catch (e) { none = e.message }
   eq([/^No such command: nonsense/.test(none), w.TOOLS.every(t => w.cliHelp().includes('\n' + t.name.slice(8) + ' ')), /\.\./.test(w.cliHelp().replace(/…/g, '')), w.CLI_TEXT.includes('hive-browser open')], [true, true, false, true])
-  eq(['browser_console', 'browser_eval', 'browser_viewport', 'browser_upload'].every(n => w.TOOLS.some(t => t.name === n) && w.SAYS[n] !== undefined), true)
+  eq(['browser_console', 'browser_eval', 'browser_viewport', 'browser_upload', 'browser_pdf', 'browser_location', 'browser_intercept'].every(n => w.TOOLS.some(t => t.name === n) && w.SAYS[n] !== undefined), true)
   eq(['localhost:3000/a', '127.0.0.1:80', 'example.com', 'https://a.b/c', 'about:blank', ''].map(x => w.address(x)), ['http://localhost:3000/a', 'http://127.0.0.1:80', 'https://example.com', 'https://a.b/c', 'about:blank', ''])
   eq(w.address('two words', { search: true }), 'https://www.google.com/search?q=two%20words')
   for (const x of ['two words', 'javascript:alert(1)', 'data:text/html,x']) assert.throws(() => w.address(x))

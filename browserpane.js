@@ -2,7 +2,7 @@
 // where it goes, and when it has to make room for a menu
 const Web = (() => {
   const known = new Map()          // chat id → what the main process last said about its browser
-  let id = '', sent = '', cover = false, shot = null
+  let id = '', sent = '', cover = false, shot = null, srcs = null          // srcs: the user's own browsers a sign-in can be copied from
   const none = { tabs: [], cur: 0 }, st = () => known.get(id) || none, tabOf = s => s.tabs.find(t => t.n === s.cur)
   const act = async (what, arg) => { const r = await call('browserDo', id, what, arg); if (r && r.tabs) { known.set(r.id, r); paint() } }
   const host = u => { try { return new URL(u).host } catch { return '' } }
@@ -26,6 +26,7 @@ const Web = (() => {
         act(k, k === 'release' ? ($('#web-note') || {}).value : n)
       })
     }
+    if (!srcs) { srcs = []; hive.call('browserSources').then(r => { if (Array.isArray(r)) srcs = r }).catch(() => {}) }
     if (chat !== id) { id = chat; shot = null; hive.call('browser', chat).then(r => { if (r && r.tabs) { const was = has(chat); known.set(chat, r); if (id === chat) was === has(chat) ? paint() : renderBee() } }) }
     paint(); follow()
   }
@@ -34,8 +35,15 @@ const Web = (() => {
     showCtx({ clientX: r.right - 210, clientY: r.bottom + 4, preventDefault() {} }, [
       { head: 'Show pages as on' }, size('', 'The size of this panel', ICON.dock), size('phone', 'A phone', ICON.phone), size('tablet', 'A tablet', ICON.window), '-',
       t && /^https?:/.test(t.url) && { label: 'Open in my browser', icon: ICON.window, run: () => act('out') }, t && t.url && { label: 'Copy address', icon: ICON.copy, run: () => navigator.clipboard.writeText(t.url) },
+      t && t.url && !t.err && { label: 'Save as PDF', icon: ICON.files, run: () => act('pdf') },
+      ...(t && /^https?:\/\/[^/]*[a-z]/i.test(t.url) && !t.err && srcs && srcs.length ? (from => (from.length > 1 ? [{ label: 'Sign in here as in', icon: ICON.globe, sub: from.map(x => ({ ...x, label: x.label.replace(/…$/, '') })) }] : from))(srcs.map((x, i) => ({ label: `Sign in here as in ${x.label}…`, icon: ICON.globe, run: () => borrow(i, x.label, host(t.url)) })).map(x => (srcs.length > 1 ? { ...x, label: x.label.replace('Sign in here as in ', ''), icon: '' } : x))) : []),
       s.file && { label: 'Show the last download', icon: ICON.finder, run: () => act('file') }, '-',
       { label: 'Sign out everywhere…', icon: ICON.trash, danger: true, run: () => { if (confirm('Clear the browser of all bees?\n\nEvery site you signed in to here forgets you, and its cookies and saved data are deleted. Your own browser is not touched.')) act('clear').then(() => toast('Cleared')) } }].filter(Boolean))
+  }
+  async function borrow(i, from, site) {
+    if (!confirm(`Copy your sign-in for ${site} from ${from}?\n\nmacOS asks for your password once, to let Agent Hive read what ${from.split(' · ')[0]} keeps for this site. After that every bee can use ${site} as you. Nothing else is copied.`)) return
+    const r = await hive.call('browserBorrow', id, i).catch(e => ({ err: String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }))
+    toast(r.err ? r.err : r.n ? `Signed in to ${r.site} as in ${r.from}` : `${from} has no sign-in for ${site}`)
   }
   // What the page logged as errors, and a way to hand them to the bee
   async function errors() {
@@ -57,6 +65,7 @@ const Web = (() => {
     const say = s.hand ? `<b>Your turn.</b><span class="grow">${esc(s.hand.reason)}</span><input type="text" id="web-note" placeholder="Note, optional" maxlength="500"><button type="button" class="btn sm primary" data-web="release">Done</button>`
       : s.held ? `<span class="grow">You have the browser. The bee waits when it needs it.</span><button type="button" class="btn sm primary" data-web="release">Give it back</button>`
         : s.picking ? `<span class="grow">Click what you mean on the page. It goes into your message.</span><button type="button" class="btn sm" data-web="point">Cancel</button>`
+          : s.geo || s.rules ? `<span class="grow">For testing, the bee ${[s.rules && 'blocks or answers some requests of this page itself', s.geo && `pretends to be at ${(+s.geo[0]).toFixed(2)}, ${(+s.geo[1]).toFixed(2)}`].filter(Boolean).join(' and ')}.</span><button type="button" class="btn sm" data-web="plain">Stop that</button>`
           : s.doing ? `<span class="spin"></span><span class="grow ell">${esc(s.doing)}</span>` : ''
     $('#web-say').hidden = !say; $('#web-say').className = s.hand || s.held || s.picking ? 'hand' : ''; setHtml($('#web-say'), say)
     const bee = (chatById(id) || {}).name || 'The bee'
